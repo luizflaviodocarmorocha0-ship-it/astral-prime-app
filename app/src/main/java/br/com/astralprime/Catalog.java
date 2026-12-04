@@ -27,11 +27,21 @@ public final class Catalog {
         public final Map<String, String> categoryName = new HashMap<>();
         final Map<String,List<Item>> rankings=new java.util.concurrent.ConcurrentHashMap<>();
         final Map<String,List<Item>> platformItems=new java.util.concurrent.ConcurrentHashMap<>();
+        private List<String> normalizedNames;
         Section(String type) { this.type = type; }
 
         public List<Item> items(String categoryId) {
             List<Item> l = byCategory.get(categoryId);
             return l == null ? new ArrayList<>() : l;
+        }
+
+        synchronized List<String> searchNames() {
+            if (normalizedNames == null) {
+                List<String> names = new ArrayList<>(all.size());
+                for (Item item : all) names.add(Ui.norm(item.name));
+                normalizedNames = names;
+            }
+            return normalizedNames;
         }
     }
 
@@ -167,6 +177,29 @@ public final class Catalog {
     public static final Pattern KIDS = Pattern.compile("kids|infantil|desenho|crianca|cartoon|disney junior|nick ?jr|discovery kids|gloob");
 
     public static boolean isKids(String categoryName) { return categoryName != null && KIDS.matcher(Ui.norm(categoryName)).find(); }
+
+    private static final Pattern ANIME = Pattern.compile("\\banimes?\\b");
+
+    static List<Item> anime(Section section, Platform platform) {
+        Set<String> seen = new HashSet<>();
+        for (Item item : itemsOf(section, platform)) seen.add(normalizedTitle(item));
+        List<Item> result = new ArrayList<>();
+        for (Category category : section.categories) {
+            if (!ANIME.matcher(Ui.norm(category.name)).find() || platform.matches(category.name)) continue;
+            for (Item item : section.items(category.id)) if (seen.add(normalizedTitle(item))) result.add(item);
+        }
+        return result;
+    }
+
+    static List<Item> withCompanions(List<Item> items, List<Item> candidates, Item first) {
+        if (items.size() != 1) return items;
+        List<Item> result = new ArrayList<>(items);
+        for (Item item : candidates) {
+            if (!normalizedTitle(first).equals(normalizedTitle(item))) result.add(item);
+            if (result.size() >= 5) break;
+        }
+        return result;
+    }
 
     /** Plataformas que realmente existem nas categorias desta seção, na ordem da lista acima. */
     public static List<Platform> platformsIn(Section s) {
@@ -331,7 +364,7 @@ public final class Catalog {
         for (String[] g : GENRES) {
             Pattern pt = Pattern.compile(g[0]);
             List<Item> l = new ArrayList<>();
-            for (Item it : items) if (it.genre != null && it.image != null && pt.matcher(Ui.norm(it.genre)).find()) l.add(it);
+            for (Item it : items) if (it.genre != null && pt.matcher(Ui.norm(it.genre)).find()) l.add(it);
             if (l.size() < min) continue;
             String label = Character.isUpperCase(g[1].charAt(0)) ? g[1] : kind + " de " + g[1];
             out.put(label, l.size() > 40 ? new ArrayList<>(l.subList(0, 40)) : l);

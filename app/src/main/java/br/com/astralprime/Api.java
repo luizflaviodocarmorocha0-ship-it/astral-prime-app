@@ -391,8 +391,12 @@ public final class Api {
 
     public static String renewalQr(String plan) throws ApiException {
         try {
-            String url = tvPost("/api/tv/renewal/start", new JSONObject().put("plan", plan), true, false).optString("url");
-            if (!url.matches("https://tv\\.(?:astralprime|pastoralprime)\\.com\\.br/#renovar=[a-f0-9]{48}"))
+            if (plan == null || !plan.matches("quinzenal|mensal|trimestral|semestral|anual"))
+                throw new ApiException(400, "Plano inválido.");
+            JSONObject request = new JSONObject().put("plan", plan).put("direct", true);
+            String url = tvPost("/api/tv/renewal/start", request, true, false).optString("url");
+            String prefix = "https://assine.astralprime.com.br/?tv=1&plano=" + plan + "#renovar=";
+            if (!url.startsWith(prefix) || !url.substring(prefix.length()).matches("[a-f0-9]{48}"))
                 throw new ApiException(502, "QR de renovação indisponível.");
             return url;
         } catch (org.json.JSONException error) {

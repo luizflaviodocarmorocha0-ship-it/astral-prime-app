@@ -95,13 +95,15 @@ public class ChannelCard extends LinearLayout {
         channel = ch;
         Context c = getContext();
         int color = Channels.bucket(ch.bucket).color;
-        tile.setBackground(Ui.round(darker(color), Ui.dp(c, 8), Ui.alpha(color, 0.35f), Ui.dp(c, 1)));
         initials.setText(Logos.initials(ch.name));
         initials.setTextColor(color);
-        if (ch.logo != null) {
+        initials.setBackground(Ui.round(darker(color), Ui.dp(c, 8), Ui.alpha(color, 0.35f), Ui.dp(c, 1)));
+        initials.setVisibility(VISIBLE);
+        if (picked.image != null) {
             logo.setVisibility(VISIBLE);
-            ImageLoader.load(logo, ch.logo, Ui.dp(c, 58), android.R.color.transparent, true);
-        } else { logo.setImageDrawable(null); logo.setVisibility(GONE); }
+            ImageLoader.load(logo, picked.image, Ui.dp(c, 116), android.R.color.transparent, true,
+                    bitmap -> { if (channel == ch) initials.setVisibility(INVISIBLE); });
+        } else { ImageLoader.load(logo, null, 0, android.R.color.transparent); logo.setVisibility(GONE); }
         number.setText(String.valueOf(ch.number));
         String q = picked.quality == null || picked.quality.isEmpty() ? null : picked.quality;
         quality.setVisibility(q == null ? GONE : VISIBLE);

@@ -221,15 +221,24 @@ public class Hero extends FrameLayout {
     }
 
     public static String duration(JSONObject info) {
-        String d = s(info, "duration");
-        if (d.matches("\\d{1,2}:\\d{2}:\\d{2}")) {
+        if (info == null) return null;
+        long secs = info.optLong("duration_secs", 0);
+        if (secs > 0) return formatDuration(secs);
+        String d = s(info, "duration", "runtime");
+        if (d.matches("(?:\\d{1,3}:)?[0-5]?\\d:[0-5]\\d")) {
             String[] p = d.split(":");
-            int h = Integer.parseInt(p[0]), min = Integer.parseInt(p[1]);
-            return h > 0 ? h + "h" + String.format(java.util.Locale.ROOT, "%02d", min) : min + " min";
+            secs = 0;
+            for (String part : p) secs = secs * 60 + Integer.parseInt(part);
+            return formatDuration(secs);
         }
-        int secs = info.optInt("duration_secs", 0);
-        if (secs > 0) { int h = secs / 3600, min = (secs % 3600) / 60; return h > 0 ? h + "h" + String.format(java.util.Locale.ROOT, "%02d", min) : min + " min"; }
-        return d.isEmpty() ? null : d;
+        return d.isEmpty() || d.matches("(?i)0+(?:\\s*(?:min|m|s))?") ? null : d;
+    }
+
+    static String formatDuration(long seconds) {
+        if (seconds <= 0) return null;
+        if (seconds < 60) return "<1 min";
+        long h = seconds / 3600, min = seconds % 3600 / 60;
+        return h > 0 ? h + "h" + String.format(java.util.Locale.ROOT, "%02d", min) : min + " min";
     }
 
     public static String rating(String r) {
@@ -245,7 +254,7 @@ public class Hero extends FrameLayout {
         if (o == null) return "";
         for (String k : keys) {
             String v = o.optString(k, "");
-            if (v != null && !v.isEmpty() && !"null".equals(v)) return v.trim();
+            if (v != null && !v.trim().isEmpty() && !"null".equals(v.trim())) return v.trim();
         }
         return "";
     }

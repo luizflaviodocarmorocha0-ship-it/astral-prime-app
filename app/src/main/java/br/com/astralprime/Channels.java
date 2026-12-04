@@ -212,9 +212,11 @@ public final class Channels {
         public final String quality; // 4K, FHD, HD, SD ou ""
         public final int rank;
         public final String uf, city; // uf null = nacional
+        final String category;
         final boolean hevc;
-        Variant(Item item, String quality, String uf, String city) {
+        Variant(Item item, String quality, String uf, String city, String category) {
             this.item = item; this.quality = quality; this.rank = rank(quality); this.uf = uf; this.city = city;
+            this.category = category;
             this.hevc = fold(item.name).matches(".*\\b(h265|hevc)\\b.*");
         }
     }
@@ -227,6 +229,17 @@ public final class Channels {
         public String logo;     // asset:// ou imagem do servidor
         public int number;
         Channel(String key, String name, String bucket, boolean broadcaster) { this.key = key; this.name = name; this.bucket = bucket; this.broadcaster = broadcaster; }
+
+        Channel inCategory(String category) {
+            if (category == null) return this;
+            if (!serverCategories.contains(category)) return null;
+            Channel filtered = new Channel(key, name, bucket, broadcaster);
+            filtered.number = number;
+            filtered.logo = logo;
+            filtered.serverCategories.add(category);
+            for (Variant variant : variants) if (category.equals(variant.category)) filtered.variants.add(variant);
+            return filtered.variants.isEmpty() ? null : filtered;
+        }
 
         public List<String> regions() {
             List<String> out = new ArrayList<>();
@@ -353,8 +366,9 @@ public final class Channels {
                 map.put(key, ch);
                 famOf.put(key, fam);
             }
-            ch.variants.add(new Variant(it, q, uf, city));
-            ch.serverCategories.add(Hero.clean(cat.name));
+            String category = Hero.clean(cat.name);
+            ch.variants.add(new Variant(it, q, uf, city, category));
+            ch.serverCategories.add(category);
             if (uf != null && !out.regions.contains(uf)) out.regions.add(uf);
         }
         // Logo, ordem das versões e número fixo.
@@ -436,9 +450,15 @@ public final class Channels {
         Lineup l = current;
         Channel ch = l == null ? null : l.byKey.get(channelKey);
         if (ch == null) return out;
-        List<Variant> region = ch.inRegion(region(c));
-        int failedRank = 0;
-        for (Variant v : region) if (v.item.id.equals(failedId)) failedRank = v.rank;
+        Variant failed = null;
+        for (Variant v : ch.variants) if (v.item.id.equals(failedId)) { failed = v; break; }
+        if (failed == null) return out;
+        List<Variant> region = new ArrayList<>();
+        for (Variant v : ch.variants) {
+            if (v.category.equals(failed.category) && eq(v.uf, failed.uf)
+                    && (!ch.broadcaster || identity(v.item.name)[0].equals(identity(failed.item.name)[0]))) region.add(v);
+        }
+        int failedRank = failed.rank;
         for (Variant v : region) if (v.rank < failedRank && !v.item.id.equals(failedId)) out.add(v.item);
         for (Variant v : region) if (v.rank >= failedRank && !v.item.id.equals(failedId)) out.add(v.item);
         return out;
@@ -451,12 +471,12 @@ public final class Channels {
         it.type = "live";
         it.id = v.item.id;
         it.name = ch.name;
-        it.image = ch.logo;
+        it.image = ch.broadcaster && v.item.image != null ? v.item.image : ch.logo;
         it.categoryId = v.item.categoryId;
         it.num = String.valueOf(ch.number);
         it.channelKey = ch.key;
         it.quality = v.quality;
-        if (ch.broadcaster) it.subtitle = v.city != null && !v.city.isEmpty() ? v.city : regionLabel(v.uf);
+        if (ch.broadcaster) it.subtitle = v.city != null && !v.city.isEmpty() ? v.city : (v.uf == null ? null : regionLabel(v.uf));
         return it;
     }
 

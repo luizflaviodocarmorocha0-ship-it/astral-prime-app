@@ -81,7 +81,12 @@ public class DetailActivity extends Activity {
 
         LinearLayout col = Ui.column(this);
         col.setPadding(Ui.dp(this, 56), Ui.dp(this, series ? 30 : 64), Ui.dp(this, 40), Ui.dp(this, 20));
-        root.addView(col, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
+        if (series) {
+            ScrollView detailScroll = new ScrollView(this);
+            detailScroll.setFillViewport(true);
+            detailScroll.addView(col, new ScrollView.LayoutParams(Ui.MATCH, Ui.WRAP));
+            root.addView(detailScroll, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
+        } else root.addView(col, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
 
         Catalog.Section sec = Catalog.peek(type);
         String platLogo = Logos.platform(sec == null || categoryId == null ? null : Catalog.platformOf(sec.categoryName.get(categoryId)));
@@ -96,7 +101,7 @@ public class DetailActivity extends Activity {
         kicker = Ui.kicker(this, series ? "Série" : "Filme");
         col.addView(kicker);
         title = Ui.display(this, name, series ? 44 : 60);
-        col.addView(title, Ui.lp(Ui.dp(this, 760), Ui.WRAP));
+        col.addView(title, Ui.lp(Ui.MATCH, Ui.WRAP));
         Ui.margins(title, 0, Ui.dp(this, 6), 0, 0);
         badges = Ui.row(this);
         col.addView(badges);
@@ -105,12 +110,12 @@ public class DetailActivity extends Activity {
         plot.setMaxLines(series ? 2 : 4);
         plot.setEllipsize(TextUtils.TruncateAt.END);
         plot.setLineSpacing(Ui.dp(this, 4), 1f);
-        col.addView(plot, Ui.lp(Ui.dp(this, 600), Ui.WRAP));
+        col.addView(plot, Ui.lp(Math.min(Ui.dp(this, 600), getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 96)), Ui.WRAP));
         Ui.margins(plot, 0, Ui.dp(this, 14), 0, 0);
         cast = Ui.text(this, "", 13, Ui.MUTED, Ui.MEDIUM);
         cast.setSingleLine(true);
         cast.setEllipsize(TextUtils.TruncateAt.END);
-        col.addView(cast, Ui.lp(Ui.dp(this, 600), Ui.WRAP));
+        col.addView(cast, Ui.lp(Ui.MATCH, Ui.WRAP));
         Ui.margins(cast, 0, Ui.dp(this, 10), 0, 0);
 
         LinearLayout buttons = Ui.row(this);
@@ -160,7 +165,7 @@ public class DetailActivity extends Activity {
         LinearLayout.LayoutParams ep = Ui.lp(0, Ui.MATCH, 1f);
         ep.leftMargin = Ui.dp(this, 18);
         area.addView(episodes, ep);
-        LinearLayout.LayoutParams ap = Ui.lp(Ui.MATCH, 0, 1f);
+        LinearLayout.LayoutParams ap = Ui.lp(Ui.MATCH, Ui.dp(this, 246));
         ap.topMargin = Ui.dp(this, 18);
         col.addView(area, ap);
 
@@ -436,13 +441,13 @@ public class DetailActivity extends Activity {
     }
 
     static String epPlot(JSONObject e) {
-        String p = Hero.s(e.optJSONObject("info"), "plot", "overview", "description");
-        return p.isEmpty() ? Hero.s(e, "plot", "overview", "description") : p;
+        String p = Hero.s(e.optJSONObject("info"), "plot", "overview", "description", "synopsis");
+        return p.isEmpty() ? Hero.s(e, "plot", "overview", "description", "synopsis") : p;
     }
 
     static String epDuration(JSONObject e) {
-        JSONObject info = e.optJSONObject("info");
-        return info == null ? null : Hero.duration(info);
+        String duration = Hero.duration(e.optJSONObject("info"));
+        return duration == null ? Hero.duration(e) : duration;
     }
 
     class EpAdapter extends RecyclerView.Adapter<EpAdapter.VH> {
@@ -490,7 +495,7 @@ public class DetailActivity extends Activity {
             bar.setBackgroundColor(Ui.GOLD);
             track.addView(bar, new FrameLayout.LayoutParams(0, Ui.MATCH));
             top.addView(track, Ui.flp(Ui.MATCH, Ui.dp(c, 4), Gravity.BOTTOM));
-            card.addView(top, Ui.lp(Ui.MATCH, Ui.dp(c, 132)));
+            card.addView(top, Ui.lp(Ui.MATCH, Ui.dp(c, 123)));
 
             LinearLayout body = Ui.column(c);
             body.setPadding(Ui.dp(c, 10), Ui.dp(c, 9), Ui.dp(c, 10), Ui.dp(c, 8));
@@ -530,10 +535,10 @@ public class DetailActivity extends Activity {
             h.name.setText(et.isEmpty() ? "Episódio " + num : et);
             String plotText = epPlot(e);
             h.desc.setText(plotText.isEmpty() ? "Sinopse não informada pela origem." : plotText);
-            String d = epDuration(e);
+            Store.Progress pr = Store.progress(DetailActivity.this, "series", e.optString("id"));
+            String d = pr != null && pr.dur > 0 ? Hero.formatDuration(Math.max(1, pr.dur / 1000)) : epDuration(e);
             h.dur.setText(d == null ? "" : d);
             h.dur.setVisibility(d == null ? View.GONE : View.VISIBLE);
-            Store.Progress pr = Store.progress(DetailActivity.this, "series", e.optString("id"));
             String ep = "E" + (num.length() == 1 ? "0" + num : num);
             if (pr != null && pr.finished()) { h.state.setText(ep + " · ASSISTIDO"); h.state.setTextColor(Ui.MUTED); }
             else if (pr != null && pr.pos > 30000) { h.state.setText(ep + " · CONTINUAR"); h.state.setTextColor(Ui.GOLD); }
@@ -548,7 +553,8 @@ public class DetailActivity extends Activity {
             String thumb = epThumb(e);
             if (thumb == null) thumb = seriesCover;
             ImageLoader.load(h.thumb, thumb, Ui.dp(DetailActivity.this, 250), R.drawable.placeholder_poster);
-            h.itemView.setContentDescription(h.state.getText() + ", " + h.name.getText());
+            h.itemView.setContentDescription(h.state.getText() + ", " + h.name.getText()
+                    + (d == null ? "" : ", " + d) + (plotText.isEmpty() ? "" : ". " + plotText));
         }
 
         @Override public int getItemCount() { return items.size(); }
