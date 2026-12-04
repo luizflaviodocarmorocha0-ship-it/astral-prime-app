@@ -65,6 +65,10 @@ public final class Logos {
             case "Disney+": return "asset://platforms/disney-plus.png";
             case "Apple TV+": return "asset://platforms/apple-tv.png";
             case "Paramount+": return "asset://platforms/paramount-plus.png";
+            case "Looke": return "asset://platforms/looke.png";
+            case "Telecine": return "asset://platforms/telecine.png";
+            case "Universal+": return "asset://platforms/universal-plus.png";
+            case "Crunchyroll": return "asset://platforms/crunchyroll.png";
             case "Star+": return "asset://platforms/star-plus.png";
             default: return null;
         }

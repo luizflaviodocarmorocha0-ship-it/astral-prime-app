@@ -37,8 +37,10 @@ public final class Api {
     static final String K_PASS = "senha";
 
     private static volatile String cookie;     // "vla_session=..."
-    private static String user, pass;
+    private static volatile String user, recovery;
     private static Context app;
+    private static volatile boolean catalogCacheAllowed;
+    static void setCatalogCacheAllowed(boolean allowed) { catalogCacheAllowed=allowed; }
 
     // Cache em memória do catálogo (por tipo) para a navegação ficar instantânea.
     private static final Map<String, List<Item>> itemsCache = new ConcurrentHashMap<>();
@@ -56,18 +58,38 @@ public final class Api {
         if (user == null) {
             SharedPreferences p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             user = p.getString(K_USER, null);
-            pass = p.getString(K_PASS, null);
+            recovery = SessionVault.read(app);
         }
     }
 
     public static String cookie() { return cookie; }
+    private static String accountCookies() {
+        return recovery==null ? cookie : cookie+"; "+recovery;
+    }
     public static String user() { return user; }
-    /** Senha salva neste aparelho (só para mostrar ao próprio cliente em Minha conta; nunca vai para log). */
-    static String password() { return pass; }
-    public static boolean hasSavedLogin() { return user != null && pass != null && !user.isEmpty() && !pass.isEmpty(); }
+    public static boolean hasSavedLogin() { return recovery != null && !recovery.isEmpty(); }
 
     public static void logout() {
-        cookie = null; user = null; pass = null;
+        catalogCacheAllowed=false;
+        CatalogDisk.clear(app,user);
+        Catalog.clear();
+        Channels.invalidate();
+        String revoked = recovery != null ? recovery + (cookie==null?"":"; "+cookie) : cookie;
+        cookie = null; user = null; recovery = null;
+        if(revoked!=null)new Thread(()->{
+            HttpURLConnection connection=null;
+            try{
+                connection=(HttpURLConnection)new URL(BASE+"/api/logout").openConnection();
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(8000);
+                connection.setReadTimeout(8000);
+                connection.setRequestMethod("POST");
+                connection.setRequestProperty("Origin",BASE);
+                connection.setRequestProperty("Cookie",revoked);
+                connection.getResponseCode();
+            }catch(IOException ignored){}
+            finally{if(connection!=null)connection.disconnect();}
+        }).start();
         itemsCache.clear(); catsCache.clear();
         if (app != null) app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply();
     }
@@ -83,7 +105,9 @@ public final class Api {
             payload.put("senha", p);
             byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
             c = (HttpURLConnection) new URL(BASE + "/api/login").openConnection();
+            c.setInstanceFollowRedirects(false);
             c.setRequestMethod("POST");
+            c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(15000);
             c.setReadTimeout(25000);
             c.setDoOutput(true);
@@ -105,10 +129,13 @@ public final class Api {
             } catch (Exception ignore) { }
             if (code == 200 && ok && session != null) {
                 cookie = session;
-                user = u; pass = p;
+                user = u;
+                recovery = null;
+                if(app!=null)SessionVault.clear(app);
+                refreshRecovery(c.getHeaderFields());
                 if (app != null) {
                     app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                            .putString(K_USER, u).putString(K_PASS, p).apply();
+                            .putString(K_USER, u).remove(K_PASS).apply();
                 }
                 return;
             }
@@ -123,10 +150,41 @@ public final class Api {
         }
     }
 
-    /** Re-login silencioso com as credenciais salvas. */
-    private static void relogin() throws ApiException {
+    public static synchronized void resume() throws ApiException {
+        if (cookie != null) return;
         if (!hasSavedLogin()) throw new ApiException(401, "Entre novamente para continuar.");
-        login(user, pass);
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(BASE + "/api/me").openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(12000);
+            connection.setReadTimeout(15000);
+            connection.setRequestProperty("Cookie", recovery);
+            connection.setRequestProperty("User-Agent", UA);
+            int code = connection.getResponseCode();
+            if (code != 200) throw new ApiException(code, "Não foi possível recuperar a sessão. Confira seu acesso.");
+            String session = extractSession(connection.getHeaderFields());
+            if (session == null) throw new ApiException(401, "Entre novamente para continuar.");
+            cookie = session;
+            refreshRecovery(connection.getHeaderFields());
+        } catch (ApiException error) { throw error; }
+        catch (IOException error) { throw new ApiException(0, "Sem conexão para recuperar seu acesso."); }
+        finally { if (connection != null) connection.disconnect(); }
+    }
+
+    private static void refreshRecovery(Map<String, List<String>> headers) {
+        List<String> saved = new ArrayList<>();
+        for (Map.Entry<String, List<String>> header : headers.entrySet()) {
+            if (!"set-cookie".equalsIgnoreCase(header.getKey())) continue;
+            for (String value : header.getValue()) {
+                String first = value.split(";", 2)[0].trim();
+                if (first.matches("ap_account=[a-f0-9]{48}|ap_account_recovery=[A-Za-z0-9_-]{40,3000}")) saved.add(first);
+            }
+        }
+        if (!saved.isEmpty()) {
+            recovery = android.text.TextUtils.join("; ", saved);
+            if (app != null) SessionVault.save(app, recovery);
+        }
     }
 
     private static String extractSession(Map<String, List<String>> headers) {
@@ -147,23 +205,24 @@ public final class Api {
     interface BodyParser<T> { T parse(InputStream in) throws IOException; }
 
     private static <T> T get(String path, BodyParser<T> parser) throws ApiException {
-        if (cookie == null) relogin();
+        if (cookie == null) resume();
         for (int attempt = 0; attempt < 2; attempt++) {
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(BASE + path).openConnection();
-                c.setConnectTimeout(15000);
-                c.setReadTimeout(60000);
+                c.setInstanceFollowRedirects(false);
+                c.setConnectTimeout(12000);
+                c.setReadTimeout(30000);
                 c.setRequestProperty("Accept", "application/json");
                 c.setRequestProperty("Accept-Encoding", "gzip");
                 c.setRequestProperty("User-Agent", UA);
                 c.setRequestProperty("Referer", BASE + "/assistir");
-                c.setRequestProperty("Cookie", cookie);
+                c.setRequestProperty("Cookie", accountCookies());
                 int code = c.getResponseCode();
                 if (code == 401 && attempt == 0) {
                     c.disconnect(); c = null;
                     cookie = null;
-                    relogin();
+                    resume();
                     continue;
                 }
                 if (code != 200) {
@@ -171,6 +230,7 @@ public final class Api {
                     try { msg = new JSONObject(readAll(c.getErrorStream())).optString("erro", null); } catch (Exception ignore) { }
                     throw new ApiException(code, msg != null ? msg : "Não foi possível carregar. Tente novamente.");
                 }
+                if(path.startsWith("/api/me")) refreshRecovery(c.getHeaderFields());
                 InputStream in = new BufferedInputStream(c.getInputStream(), 65536);
                 if ("gzip".equalsIgnoreCase(c.getContentEncoding())) in = new GZIPInputStream(in, 65536);
                 try (InputStream body = in) { return parser.parse(body); }
@@ -185,12 +245,20 @@ public final class Api {
         throw new ApiException(0, "Não foi possível carregar. Tente novamente.");
     }
 
+    private static <T> T catalogGet(String type, boolean categories, BodyParser<T> parser) throws ApiException {
+        final String path="/api/catalog?tipo="+type+(categories?"&sub=categorias":"");
+        if (!type.matches("live|movie|series")) throw new ApiException(400,"Catálogo inválido.");
+        if (!catalogCacheAllowed) return get(path,parser);
+        return CatalogDisk.read(app,user,type+(categories?"_cats":"_items"),parser,
+                parserOnResponse -> get(path,parserOnResponse));
+    }
+
     // ---------- Catálogo ----------
 
     public static List<Category> categories(String type) throws ApiException {
         List<Category> hit = catsCache.get(type);
         if (hit != null) return hit;
-        List<Category> list = get("/api/catalog?tipo=" + type + "&sub=categorias", in -> {
+        List<Category> list = catalogGet(type, true, in -> {
             List<Category> out = new ArrayList<>();
             JsonReader r = new JsonReader(new InputStreamReader(in, StandardCharsets.UTF_8));
             r.setLenient(true);
@@ -221,7 +289,7 @@ public final class Api {
         if (hit != null) return hit;
         // Parser em streaming: o catálogo de filmes pode ter dezenas de milhares de itens; só os
         // campos usados são guardados, para caber na memória de um Fire Stick.
-        List<Item> list = get("/api/catalog?tipo=" + type, in -> {
+        List<Item> list = catalogGet(type, false, in -> {
             List<Item> out = new ArrayList<>(4096);
             JsonReader r = new JsonReader(new InputStreamReader(in, StandardCharsets.UTF_8));
             r.setLenient(true);
@@ -274,6 +342,94 @@ public final class Api {
         });
         itemsCache.put(type, list);
         return list;
+    }
+
+    public static String devicePassword() throws ApiException {
+        return get("/api/device-credentials",in -> {
+            try { return new JSONObject(readAll(in)).optString("senha"); }
+            catch (org.json.JSONException error) { return ""; }
+        });
+    }
+
+    public static boolean trustedSite(String raw) {
+        try {
+            URL url=new URL(raw);
+            return "https".equals(url.getProtocol()) && "astralprime.com.br".equalsIgnoreCase(url.getHost())
+                    && url.getUserInfo()==null && (url.getPort()==-1 || url.getPort()==443);
+        } catch (java.net.MalformedURLException error) { return false; }
+    }
+
+    public static JSONObject startTvLogin() throws ApiException {
+        return tvPost("/api/tv/start", new JSONObject(), false, false);
+    }
+
+    public static boolean pollTvLogin(String code, String deviceKey) throws ApiException {
+        try {
+            JSONObject data = new JSONObject().put("code", code).put("deviceKey", deviceKey);
+            String state = tvPost("/api/tv/poll", data, false, true).optString("state");
+            if ("expired".equals(state)) throw new ApiException(410, "QR vencido. Gere outro código.");
+            return "approved".equals(state);
+        } catch (org.json.JSONException error) {
+            throw new ApiException(400, "Código da TV inválido.");
+        }
+    }
+
+    public static String renewalQr(String plan) throws ApiException {
+        try {
+            String url = tvPost("/api/tv/renewal/start", new JSONObject().put("plan", plan), true, false).optString("url");
+            if (!url.matches("https://tv\\.astralprime\\.com\\.br/#renovar=[a-f0-9]{48}"))
+                throw new ApiException(502, "QR de renovação indisponível.");
+            return url;
+        } catch (org.json.JSONException error) {
+            throw new ApiException(400, "Plano inválido.");
+        }
+    }
+
+    private static JSONObject tvPost(String route, JSONObject payload, boolean authenticated, boolean acceptsSession) throws ApiException {
+        if (authenticated && cookie == null) resume();
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(BASE + route).openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(6000);
+            connection.setReadTimeout(8000);
+            connection.setRequestProperty("Content-Type", "application/json");
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("User-Agent", UA);
+            if (authenticated) connection.setRequestProperty("Cookie", accountCookies());
+            connection.setDoOutput(true);
+            try (OutputStream out = connection.getOutputStream()) {
+                out.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300)
+                throw new ApiException(status, status == 404 ? "Pareamento ainda indisponível no site." : "Não foi possível conectar ao serviço de TV agora.");
+            JSONObject data = new JSONObject(readAll(connection.getInputStream()));
+            if (acceptsSession && "approved".equals(data.optString("state"))) {
+                String username = data.optString("usuario");
+                String session = extractSession(connection.getHeaderFields());
+                if (session == null || !username.matches("[A-Za-z0-9._-]{3,80}"))
+                    throw new ApiException(502, "O site não confirmou a sessão.");
+                synchronized (Api.class) {
+                    itemsCache.clear();
+                    catsCache.clear();
+                    recovery = null;
+                    if (app != null) SessionVault.clear(app);
+                    user = username;
+                    cookie = session;
+                    refreshRecovery(connection.getHeaderFields());
+                    if (app != null) app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(K_USER, user).remove(K_PASS).apply();
+                }
+            }
+            return data;
+        } catch (ApiException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new ApiException(0, "Sem conexão com o serviço de TV.");
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
     }
 
     private static String nextString(JsonReader r) throws IOException {

@@ -25,6 +25,8 @@ public final class Catalog {
         public final Map<String, List<Item>> byCategory = new HashMap<>();
         public final List<Item> all = new ArrayList<>();               // sem adultos
         public final Map<String, String> categoryName = new HashMap<>();
+        final Map<String,List<Item>> rankings=new java.util.concurrent.ConcurrentHashMap<>();
+        final Map<String,List<Item>> platformItems=new java.util.concurrent.ConcurrentHashMap<>();
         Section(String type) { this.type = type; }
 
         public List<Item> items(String categoryId) {
@@ -154,6 +156,10 @@ public final class Catalog {
             new Platform("Disney+", "disney"),
             new Platform("Apple TV+", "apple"),
             new Platform("Paramount+", "paramount"),
+            new Platform("Looke", "look(e)?"),
+            new Platform("Telecine", "telecine"),
+            new Platform("Universal+", "universal"),
+            new Platform("Crunchyroll", "crunchyroll"),
             new Platform("Star+", "star ?\\+|star plus"),
     };
 
@@ -196,6 +202,12 @@ public final class Catalog {
         return 0;
     }
 
+    private static String normalizedTitle(Item item) {
+        String key=item.titleKey;
+        if(key==null) item.titleKey=key=titleKey(item.name==null?item.id:item.name);
+        return key;
+    }
+
     private static String titleKey(String name) {
         return Ui.norm(name).replaceAll("\\(.*?\\)|\\[.*?\\]", " ")
                 .replaceAll("\\b(4k|uhd|fhd|hd|sd|dublado|legendado|dual|dub|leg|nacional|(19|20)\\d{2})\\b", " ")
@@ -210,6 +222,15 @@ public final class Catalog {
 
     /** Top 10 só com as categorias de uma plataforma (null = todas). */
     public static List<Item> top(Section s, Platform platform, int n) {
+        String key=(platform==null?"all":platform.label)+":"+n;
+        List<Item> hit=s.rankings.get(key);
+        if(hit!=null)return hit;
+        List<Item> result=rank(s,platform,n);
+        s.rankings.put(key,result);
+        return result;
+    }
+
+    private static List<Item> rank(Section s, Platform platform, int n) {
         int now = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
         Map<String, Item> best = new LinkedHashMap<>();
         Map<String, Double> score = new HashMap<>();
@@ -225,7 +246,7 @@ public final class Catalog {
                 try { r = it.rating == null ? 0 : Double.parseDouble(it.rating.replace(',', '.')); } catch (NumberFormatException ignore) { }
                 if (r > 10) r = 10;
                 double sc = (hot ? 3 - Math.min(1.5, i * 0.01) : 0) + (y >= now - 1 ? 2 : y == now - 2 ? 1 : 0) + r / 5.0;
-                String k = titleKey(it.name);
+                String k = normalizedTitle(it);
                 if (k.isEmpty()) continue;
                 Double prev = score.get(k);
                 if (prev == null || sc > prev) { score.put(k, sc); best.put(k, it); }
@@ -254,11 +275,20 @@ public final class Catalog {
 
     /** Todos os itens das categorias de uma plataforma, sem repetir títulos. */
     public static List<Item> itemsOf(Section s, Platform platform) {
+        String key=platform==null?"all":platform.label;
+        List<Item> hit=s.platformItems.get(key);
+        if(hit!=null)return hit;
+        List<Item> result=uniqueItems(s,platform);
+        s.platformItems.put(key,result);
+        return result;
+    }
+
+    private static List<Item> uniqueItems(Section s, Platform platform) {
         List<Item> out = new ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (Category c : s.categories) {
             if (platform != null && !platform.matches(c.name)) continue;
-            for (Item it : s.items(c.id)) if (seen.add(titleKey(it.name == null ? it.id : it.name))) out.add(it);
+            for (Item it : s.items(c.id)) if (seen.add(normalizedTitle(it))) out.add(it);
         }
         return out;
     }

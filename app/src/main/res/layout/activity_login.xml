@@ -114,9 +114,19 @@
                     android:letterSpacing="0.05"
                     android:focusable="true" />
 
+                <Button
+                    android:id="@+id/open_mobile"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/btn_login"
+                    android:textColor="@color/text"
+                    android:text="Voltar ao QR Code" />
+
                 <ProgressBar
                     android:id="@+id/progress"
-                    android:layout_width="wrap_content"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="18dp"
                     android:visibility="gone"
