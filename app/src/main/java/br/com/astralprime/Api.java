@@ -408,7 +408,7 @@ public final class Api {
             connection.setInstanceFollowRedirects(false);
             connection.setRequestMethod("POST");
             connection.setConnectTimeout(6000);
-            connection.setReadTimeout(8000);
+            connection.setReadTimeout("/api/tv/trial/start".equals(route)?85000:8000);
             connection.setRequestProperty("Content-Type", "application/json");
             connection.setRequestProperty("Accept", "application/json");
             connection.setRequestProperty("User-Agent", UA);
