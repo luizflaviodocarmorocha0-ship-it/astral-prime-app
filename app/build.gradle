@@ -10,8 +10,8 @@ android {
         applicationId "br.com.astralprime"
         minSdk 22
         targetSdk 34
-        versionCode 3
-        versionName "2.0"
+        versionCode 6
+        versionName "3.2"
     }
 
     buildTypes {
@@ -44,4 +44,6 @@ dependencies {
     implementation "androidx.media3:media3-exoplayer-hls:$media3"
     implementation "androidx.media3:media3-ui:$media3"
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    // QR Code da renovação gerado no próprio aparelho (nenhum serviço externo recebe a URL).
+    implementation 'com.google.zxing:core:3.5.3'
 }

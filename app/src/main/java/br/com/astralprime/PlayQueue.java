@@ -10,8 +10,19 @@ import java.util.List;
 public final class PlayQueue {
     public static class Entry {
         public final String type, id, ext, title, subtitle;
+        public String image;      // logo do canal / capa
+        public String num;        // número do canal
+        public String seriesId;   // episódio: série a que pertence
+        public long startPosMs;   // retomar de onde parou
+        public String channelKey; // canal agrupado: permite trocar de versão se esta falhar
+        public String quality;
         public Entry(String type, String id, String ext, String title, String subtitle) {
             this.type = type; this.id = id; this.ext = ext; this.title = title; this.subtitle = subtitle;
+        }
+        public static Entry live(Item it) {
+            Entry e = new Entry("live", it.id, null, it.name, null);
+            e.image = it.image; e.num = it.num; e.channelKey = it.channelKey; e.quality = it.quality;
+            return e;
         }
     }
     static List<Entry> entries = new ArrayList<>();

@@ -1,0 +1,318 @@
+package br.com.astralprime;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Organiza o catálogo da origem para as telas de TV: categorias agrupadas, filtros de canais
+ * (abertos, esportes, notícias), plataformas de streaming e família de qualidade dos canais.
+ * Nada é inventado: só reagrupa o que a origem devolve.
+ */
+public final class Catalog {
+    private Catalog() { }
+
+    public static final class Section {
+        public final String type;
+        public final List<Category> categories = new ArrayList<>();   // não adultas, com itens
+        public final List<Category> adult = new ArrayList<>();
+        public final Map<String, List<Item>> byCategory = new HashMap<>();
+        public final List<Item> all = new ArrayList<>();               // sem adultos
+        public final Map<String, String> categoryName = new HashMap<>();
+        Section(String type) { this.type = type; }
+
+        public List<Item> items(String categoryId) {
+            List<Item> l = byCategory.get(categoryId);
+            return l == null ? new ArrayList<>() : l;
+        }
+    }
+
+    private static final Map<String, Section> sections = new HashMap<>();
+
+    public static synchronized void clear() { sections.clear(); }
+
+    /** Seção já carregada (sem rede) ou null. */
+    public static synchronized Section peek(String type) { return sections.get(type); }
+
+    /** Nome da plataforma do item pela categoria dele, se a seção já estiver carregada. */
+    public static String platformOfItem(Item it) {
+        Section s = it == null ? null : peek(it.type);
+        return s == null || it.categoryId == null ? null : platformOf(s.categoryName.get(it.categoryId));
+    }
+
+    /** Carrega (com cache) e organiza uma seção. Rodar fora da thread principal. */
+    public static Section load(String type) throws Api.ApiException {
+        synchronized (Catalog.class) { Section hit = sections.get(type); if (hit != null) return hit; }
+        List<Category> cats = Api.categories(type);
+        List<Item> items = Api.items(type);
+        Section s = new Section(type);
+        Map<String, List<Item>> g = new HashMap<>();
+        for (Item it : items) {
+            List<Item> l = g.get(it.categoryId);
+            if (l == null) { l = new ArrayList<>(); g.put(it.categoryId, l); }
+            l.add(it);
+        }
+        Set<String> adultIds = new HashSet<>();
+        for (Category c : cats) {
+            List<Item> l = g.get(c.id);
+            if (l == null || l.isEmpty()) continue;
+            s.categoryName.put(c.id, c.name);
+            s.byCategory.put(c.id, l);
+            if (c.adult) { s.adult.add(c); adultIds.add(c.id); } else s.categories.add(c);
+        }
+        for (Item it : items) if (!adultIds.contains(it.categoryId) && s.categoryName.containsKey(it.categoryId)) s.all.add(it);
+        synchronized (Catalog.class) { sections.put(type, s); }
+        return s;
+    }
+
+    // ---------- Canais ----------
+
+    private static final Pattern OPEN = Pattern.compile("\\b(abert|globo|sbt|record|band\\b|rede tv|redetv|cultura|tv brasil|gazeta|aparecida|cancao nova)");
+    private static final Pattern SPORTS = Pattern.compile("(esport|sport|espn|premiere|combate|futebol|ufc|nba|dazn|tnt sports|band sports|xsports)");
+    private static final Pattern NEWS = Pattern.compile("(noticia|news|jornal|cnn|globonews|band news|jovem pan|record news)");
+
+    public static final String F_ALL = "todos", F_FAV = "favoritos", F_OPEN = "abertos", F_SPORTS = "esportes", F_NEWS = "noticias";
+
+    /** Filtra canais por chip. Usa nome da categoria e do canal; favoritos vêm do aparelho. */
+    public static List<Item> filterLive(Section s, String filter, Set<String> favoriteKeys) {
+        List<Item> out = new ArrayList<>();
+        for (Item it : s.all) {
+            if (F_ALL.equals(filter)) { out.add(it); continue; }
+            if (F_FAV.equals(filter)) { if (favoriteKeys.contains(it.key())) out.add(it); continue; }
+            String hay = Ui.norm(s.categoryName.get(it.categoryId)) + " " + Ui.norm(it.name);
+            Pattern p = F_OPEN.equals(filter) ? OPEN : F_SPORTS.equals(filter) ? SPORTS : NEWS;
+            if (p.matcher(hay).find()) out.add(it);
+        }
+        return out;
+    }
+
+    private static final Pattern QUALITY = Pattern.compile("(?i)\\b(4k|uhd|fhd|full ?hd|hd|sd)\\b");
+
+    /** Selo de qualidade presente no nome do canal (FHD, HD, 4K...) ou null. */
+    public static String quality(String name) {
+        if (name == null) return null;
+        Matcher m = QUALITY.matcher(name);
+        String found = null;
+        while (m.find()) found = m.group(1);
+        if (found == null) return null;
+        String q = found.toUpperCase().replace(" ", "");
+        if (q.equals("FULLHD")) return "FHD";
+        if (q.equals("UHD")) return "4K";
+        return q;
+    }
+
+    private static int qualityRank(String name) {
+        String q = quality(name);
+        if (q == null) return 2;
+        switch (q) { case "4K": return 4; case "FHD": return 3; case "HD": return 2; default: return 1; }
+    }
+
+    /** Nome do canal sem marcas de qualidade/codec, para achar a mesma emissora em outra qualidade. */
+    public static String family(String name) {
+        String n = Ui.norm(name).replaceAll("\\b(4k|uhd|fhd|full ?hd|hd|sd|h26[45]|hevc|\\d+fps|fps)\\b", " ");
+        return n.replaceAll("[^a-z0-9]+", " ").trim();
+    }
+
+    /** Outras qualidades da mesma emissora, da melhor para a pior, menores que a atual primeiro. */
+    public static List<Integer> siblings(List<PlayQueue.Entry> queue, int index) {
+        List<Integer> out = new ArrayList<>();
+        if (queue == null || index < 0 || index >= queue.size()) return out;
+        String fam = family(queue.get(index).title);
+        int rank = qualityRank(queue.get(index).title);
+        if (fam.isEmpty()) return out;
+        List<Integer> lower = new ArrayList<>(), other = new ArrayList<>();
+        for (int i = 0; i < queue.size(); i++) {
+            if (i == index) continue;
+            if (!fam.equals(family(queue.get(i).title))) continue;
+            if (qualityRank(queue.get(i).title) < rank) lower.add(i); else other.add(i);
+        }
+        java.util.Collections.sort(lower, (a, b) -> qualityRank(queue.get(b).title) - qualityRank(queue.get(a).title));
+        out.addAll(lower);
+        out.addAll(other);
+        return out;
+    }
+
+    // ---------- Plataformas (filmes e séries) ----------
+
+    public static final class Platform {
+        public final String label; final Pattern pattern;
+        Platform(String label, String regex) { this.label = label; this.pattern = Pattern.compile(regex); }
+        public boolean matches(String categoryName) { return pattern.matcher(Ui.norm(categoryName)).find(); }
+    }
+
+    public static final Platform[] PLATFORMS = {
+            new Platform("Netflix", "netflix"),
+            new Platform("HBO Max", "\\bhbo|\\bmax\\b"),
+            new Platform("Globoplay", "globo ?play"),
+            new Platform("Prime Video", "prime|amazon"),
+            new Platform("Disney+", "disney"),
+            new Platform("Apple TV+", "apple"),
+            new Platform("Paramount+", "paramount"),
+            new Platform("Star+", "star ?\\+|star plus"),
+    };
+
+    /** Categorias infantis (seção Kids própria, fora dos chips de plataforma). */
+    public static final Pattern KIDS = Pattern.compile("kids|infantil|desenho|crianca|cartoon|disney junior|nick ?jr|discovery kids|gloob");
+
+    public static boolean isKids(String categoryName) { return categoryName != null && KIDS.matcher(Ui.norm(categoryName)).find(); }
+
+    /** Plataformas que realmente existem nas categorias desta seção, na ordem da lista acima. */
+    public static List<Platform> platformsIn(Section s) {
+        List<Platform> out = new ArrayList<>();
+        for (Platform p : PLATFORMS) {
+            for (Category c : s.categories) if (p.matches(c.name)) { out.add(p); break; }
+        }
+        return out;
+    }
+
+    /** Linhas (categoria → itens) para o filtro escolhido; platform null = todas. */
+    public static LinkedHashMap<String, List<Item>> rows(Section s, Platform platform, boolean includeAdult) {
+        LinkedHashMap<String, List<Item>> out = new LinkedHashMap<>();
+        for (Category c : s.categories) {
+            if (platform != null && !platform.matches(c.name)) continue;
+            out.put(c.name, s.items(c.id));
+        }
+        if (includeAdult && platform == null) for (Category c : s.adult) out.put(c.name, s.items(c.id));
+        return out;
+    }
+
+    // ---------- Top 10 ----------
+
+    private static final Pattern HOT = Pattern.compile("lancament|novidad|em alta|\\btop\\b|popular|cinema|estreia|recente|mais vist|destaque");
+    private static final Pattern YEAR = Pattern.compile("\\b(19|20)\\d{2}\\b");
+
+    static int year(Item it) {
+        for (String v : new String[]{it.year, it.name}) {
+            if (v == null) continue;
+            Matcher m = YEAR.matcher(v);
+            if (m.find()) return Integer.parseInt(m.group());
+        }
+        return 0;
+    }
+
+    private static String titleKey(String name) {
+        return Ui.norm(name).replaceAll("\\(.*?\\)|\\[.*?\\]", " ")
+                .replaceAll("\\b(4k|uhd|fhd|hd|sd|dublado|legendado|dual|dub|leg|nacional|(19|20)\\d{2})\\b", " ")
+                .replaceAll("[^a-z0-9]+", " ").trim();
+    }
+
+    /**
+     * Top 10 montado só com o que o catálogo informa (o servidor não envia audiência de filmes e
+     * séries): categorias de lançamentos/em alta pesam mais, depois ano recente e nota.
+     */
+    public static List<Item> top(Section s, int n) { return top(s, null, n); }
+
+    /** Top 10 só com as categorias de uma plataforma (null = todas). */
+    public static List<Item> top(Section s, Platform platform, int n) {
+        int now = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
+        Map<String, Item> best = new LinkedHashMap<>();
+        Map<String, Double> score = new HashMap<>();
+        for (Category c : s.categories) {
+            if (platform != null && !platform.matches(c.name)) continue;
+            boolean hot = HOT.matcher(Ui.norm(c.name)).find();
+            List<Item> l = s.items(c.id);
+            for (int i = 0; i < l.size(); i++) {
+                Item it = l.get(i);
+                if (it.image == null || it.name == null) continue;
+                int y = year(it);
+                double r = 0;
+                try { r = it.rating == null ? 0 : Double.parseDouble(it.rating.replace(',', '.')); } catch (NumberFormatException ignore) { }
+                if (r > 10) r = 10;
+                double sc = (hot ? 3 - Math.min(1.5, i * 0.01) : 0) + (y >= now - 1 ? 2 : y == now - 2 ? 1 : 0) + r / 5.0;
+                String k = titleKey(it.name);
+                if (k.isEmpty()) continue;
+                Double prev = score.get(k);
+                if (prev == null || sc > prev) { score.put(k, sc); best.put(k, it); }
+            }
+        }
+        List<String> keys = new ArrayList<>(best.keySet());
+        java.util.Collections.sort(keys, (a, b) -> Double.compare(score.get(b), score.get(a)));
+        List<Item> out = new ArrayList<>();
+        for (String k : keys) {
+            Item c = best.get(k).copy();
+            c.rank = out.size() + 1;
+            out.add(c);
+            if (out.size() >= n) break;
+        }
+        return out;
+    }
+
+    /** Marca nos itens o logo da plataforma da categoria (selo no canto do pôster). */
+    public static void markPlatforms(Section s) {
+        for (Category c : s.categories) {
+            String logo = Logos.platform(platformOf(c.name));
+            if (logo == null) continue;
+            for (Item it : s.items(c.id)) it.badge = logo;
+        }
+    }
+
+    /** Todos os itens das categorias de uma plataforma, sem repetir títulos. */
+    public static List<Item> itemsOf(Section s, Platform platform) {
+        List<Item> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Category c : s.categories) {
+            if (platform != null && !platform.matches(c.name)) continue;
+            for (Item it : s.items(c.id)) if (seen.add(titleKey(it.name == null ? it.id : it.name))) out.add(it);
+        }
+        return out;
+    }
+
+    /** Lançamentos (ano atual e anterior), mais novos primeiro. Vazio se o catálogo não informa ano. */
+    public static List<Item> recent(List<Item> items, int n) {
+        int now = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
+        List<Item> out = new ArrayList<>();
+        for (Item it : items) if (it.image != null && year(it) >= now - 1) out.add(it);
+        java.util.Collections.sort(out, (a, b) -> Integer.compare(year(b), year(a)));
+        return out.size() > n ? new ArrayList<>(out.subList(0, n)) : out;
+    }
+
+    private static final String[][] GENRES = {
+            {"novela|soap", "Novelas"},
+            {"drama", "drama"},
+            {"terror|horror", "terror"},
+            {"comedia|comedy", "comédia"},
+            {"acao|action", "ação"},
+            {"suspense|thriller", "suspense"},
+            {"romance|romantic", "romance"},
+            {"crime|policia", "crime"},
+            {"ficcao|sci-fi|science fiction", "ficção científica"},
+            {"aventura|adventure", "aventura"},
+            {"fantasia|fantasy", "fantasia"},
+            {"misterio|mystery", "mistério"},
+            {"guerra|war\\b", "guerra"},
+            {"anima", "animação"},
+            {"document", "Documentários"},
+            {"reality", "Reality shows"},
+            {"familia|family", "Para assistir em família"},
+    };
+
+    /**
+     * Prateleiras por gênero (Séries de drama, Filmes de terror, Novelas...) a partir do campo
+     * gênero que a origem envia. Só entram gêneros com pelo menos {@code min} títulos.
+     */
+    public static LinkedHashMap<String, List<Item>> byGenre(List<Item> items, String kind, int min) {
+        LinkedHashMap<String, List<Item>> out = new LinkedHashMap<>();
+        for (String[] g : GENRES) {
+            Pattern pt = Pattern.compile(g[0]);
+            List<Item> l = new ArrayList<>();
+            for (Item it : items) if (it.genre != null && it.image != null && pt.matcher(Ui.norm(it.genre)).find()) l.add(it);
+            if (l.size() < min) continue;
+            String label = Character.isUpperCase(g[1].charAt(0)) ? g[1] : kind + " de " + g[1];
+            out.put(label, l.size() > 40 ? new ArrayList<>(l.subList(0, 40)) : l);
+        }
+        return out;
+    }
+
+    /** Plataforma de uma categoria (para mostrar no texto do destaque) ou null. */
+    public static String platformOf(String categoryName) {
+        if (categoryName == null) return null;
+        for (Platform p : PLATFORMS) if (p.matches(categoryName)) return p.label;
+        return null;
+    }
+}

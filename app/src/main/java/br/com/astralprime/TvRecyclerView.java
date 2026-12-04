@@ -21,6 +21,7 @@ public class TvRecyclerView extends RecyclerView {
     private int lastFocusedPos = 0;
     private boolean blockRight = true;
     private boolean allowUpExit = false;
+    private boolean allowVerticalExit = false;
 
     public TvRecyclerView(@NonNull Context c) { super(c); init(); }
     public TvRecyclerView(@NonNull Context c, @Nullable AttributeSet a) { super(c, a); init(); }
@@ -36,6 +37,8 @@ public class TvRecyclerView extends RecyclerView {
     public void setBlockRight(boolean b) { blockRight = b; }
     /** Permite sair da lista para cima (ex.: episódios → abas de temporada). */
     public void setAllowUpExit(boolean b) { allowUpExit = b; }
+    /** Lista horizontal dentro de outra lista: cima/baixo saem para as linhas vizinhas. */
+    public void setAllowVerticalExit(boolean b) { allowVerticalExit = b; }
     public int lastFocusedPosition() { return lastFocusedPos; }
 
     /** Zera a memória de foco (lista recarregada). */
@@ -67,6 +70,7 @@ public class TvRecyclerView extends RecyclerView {
         View next = super.focusSearch(focused, direction);
         if (next != null && isDescendant(next)) return next;
         if (direction == FOCUS_UP && allowUpExit && next != null) return next;
+        if ((direction == FOCUS_UP || direction == FOCUS_DOWN) && allowVerticalExit) return next;
         if (direction == FOCUS_UP || direction == FOCUS_DOWN) {
             // Ainda há itens por carregar/rolar ou é o fim da lista: mantém o foco aqui.
             return focused;

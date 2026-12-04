@@ -5,3 +5,6 @@ local.properties
 captures/
 *.iml
 .DS_Store
+
+# APKs de teste (vão nas releases, não no código)
+*.apk

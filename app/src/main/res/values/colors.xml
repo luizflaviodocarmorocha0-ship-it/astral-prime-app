@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#050508</color>
-    <color name="surface">#12121A</color>
-    <color name="surface_stroke">#2A2A36</color>
+    <!-- Paleta Astral Prime TV: azul-noite profundo, superfícies roxas e destaque dourado. -->
+    <color name="bg">#0A0918</color>
+    <color name="surface">#15132B</color>
+    <color name="surface_stroke">#2D2955</color>
     <color name="text">#FFFFFF</color>
-    <color name="muted">#9AA0AA</color>
-    <color name="accent">#7C5CFF</color>
-    <color name="accent_dim">#2A2340</color>
+    <color name="muted">#A7A2C8</color>
+    <color name="accent">#F2C35B</color>
+    <color name="accent_dim">#2A2440</color>
+    <color name="accent_ink">#1B1404</color>
+    <color name="purple">#B9A2FF</color>
+    <color name="live">#E8395F</color>
     <color name="error">#FF6B6B</color>
-    <color name="surface2">#1B1B26</color>
+    <color name="surface2">#1E1A3D</color>
     <color name="overlay">#CC000000</color>
-    <color name="ic_launcher_background">#050508</color>
+    <color name="ic_launcher_background">#0A0918</color>
 </resources>

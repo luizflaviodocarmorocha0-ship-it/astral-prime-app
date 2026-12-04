@@ -44,7 +44,8 @@ public final class ImageLoader {
     }
 
     public static void load(ImageView view, String rawUrl, int targetW, int placeholder, boolean alpha) {
-        final String url = Api.abs(rawUrl);
+        final String url = rawUrl != null && rawUrl.startsWith(ASSET) ? rawUrl : Api.abs(rawUrl);
+        final android.content.res.AssetManager assets = view.getContext().getAssets();
         view.setTag(R.id.img_url, url);
         if (url == null) { view.setImageResource(placeholder); return; }
         Bitmap hit = cache.get(url);
@@ -52,11 +53,24 @@ public final class ImageLoader {
         view.setImageResource(placeholder);
         pool.execute(() -> {
             if (!url.equals(view.getTag(R.id.img_url))) return; // a célula já foi reciclada
-            Bitmap b = fetch(url, targetW, alpha);
+            Bitmap b = url.startsWith(ASSET) ? asset(assets, url.substring(ASSET.length()), targetW) : fetch(url, targetW, alpha);
             if (b == null) return;
             cache.put(url, b);
             main.post(() -> { if (url.equals(view.getTag(R.id.img_url))) view.setImageBitmap(b); });
         });
+    }
+
+    /** Prefixo dos logos embutidos no APK (assets/), carregados sem rede. */
+    public static final String ASSET = "asset://";
+
+    private static Bitmap asset(android.content.res.AssetManager am, String path, int targetW) {
+        try (InputStream in = am.open(path)) {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            return BitmapFactory.decodeStream(in, null, o);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     private static Bitmap fetch(String url, int targetW, boolean alpha) {

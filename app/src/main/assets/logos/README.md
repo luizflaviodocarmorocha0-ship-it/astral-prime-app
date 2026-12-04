@@ -1,0 +1,1 @@
+Logos de canais obtidas do repositório público https://github.com/szneto/BrazilTVLogos. As marcas pertencem aos respectivos titulares. Usadas como alternativa visual quando a imagem do catálogo não está disponível.

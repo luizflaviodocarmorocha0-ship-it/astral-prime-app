@@ -62,6 +62,8 @@ public final class Api {
 
     public static String cookie() { return cookie; }
     public static String user() { return user; }
+    /** Senha salva neste aparelho (só para mostrar ao próprio cliente em Minha conta; nunca vai para log). */
+    static String password() { return pass; }
     public static boolean hasSavedLogin() { return user != null && pass != null && !user.isEmpty() && !pass.isEmpty(); }
 
     public static void logout() {
@@ -244,6 +246,18 @@ public final class Api {
                         case "category_id": it.categoryId = nextString(r); break;
                         case "container_extension": it.ext = nextString(r); break;
                         case "rating": it.rating = nextString(r); break;
+                        case "num": it.num = nextString(r); break;
+                        case "plot": it.plot = nextString(r); break;
+                        case "genre": it.genre = nextString(r); break;
+                        case "year": case "releaseDate": case "release_date":
+                            String y = nextString(r); if (y != null && y.length() >= 4 && it.year == null) it.year = y.substring(0, 4); break;
+                        case "backdrop_path":
+                            if (r.peek() == JsonToken.BEGIN_ARRAY) {
+                                r.beginArray();
+                                while (r.hasNext()) { String b = nextString(r); if (it.backdrop == null && b != null && !b.isEmpty()) it.backdrop = b; }
+                                r.endArray();
+                            } else { String b = nextString(r); if (b != null && !b.isEmpty()) it.backdrop = b; }
+                            break;
                         default: r.skipValue();
                     }
                 }
@@ -288,12 +302,27 @@ public final class Api {
             try { return new JSONObject(readAll(in)); } catch (Exception e) { return new JSONObject(); }
         });
         Play p = new Play();
-        p.url = j.optString("url", null);
+        String direct = j.optString("url", null);
+        p.url = direct != null && direct.startsWith("/") ? BASE + direct : direct;
         String fb = j.optString("fallback", null);
         p.fallback = fb != null && fb.startsWith("/") ? BASE + fb : fb;
         p.format = j.optString("format", "video");
         if (p.url == null && p.fallback == null) throw new ApiException(502, "O serviço não retornou um vídeo.");
         return p;
+    }
+
+    /** /api/me — plano, status e validade da conta (refresh=1 força consulta à origem). */
+    public static JSONObject me(boolean refresh) throws ApiException {
+        return get("/api/me" + (refresh ? "?refresh=1" : ""), in -> {
+            try { return new JSONObject(readAll(in)); } catch (Exception e) { return new JSONObject(); }
+        });
+    }
+
+    /** /api/account/renewal-options — planos que a origem consegue renovar para esta conta. */
+    public static JSONObject renewalOptions() throws ApiException {
+        return get("/api/account/renewal-options", in -> {
+            try { return new JSONObject(readAll(in)); } catch (Exception e) { return new JSONObject(); }
+        });
     }
 
     /** Imagens vêm reescritas como /api/img?... (relativas); devolve URL absoluta. */

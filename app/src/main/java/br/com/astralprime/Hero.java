@@ -1,0 +1,213 @@
+package br.com.astralprime;
+
+import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.util.LruCache;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Destaque do título em foco: imagem de fundo com degradê, título grande, ficha (ano · nota ·
+ * duração · gêneros · plataforma) e sinopse. Os detalhes vêm de /api/info com atraso curto, para não
+ * consultar a origem a cada passo do controle.
+ */
+public class Hero extends FrameLayout {
+
+    private static final LruCache<String, JSONObject> infoCache = new LruCache<>(120);
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ImageView backdrop;
+    private final TextView kicker, title, meta, plot;
+    private final ImageView platLogo;
+    private Item current;
+    private Runnable pending;
+    private String platform;
+    private final View fadeX, fadeY;
+
+    public Hero(Context c) {
+        super(c);
+        backdrop = new ImageView(c);
+        backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        backdrop.setAlpha(0.55f);
+        FrameLayout.LayoutParams bp = Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.END);
+        addView(backdrop, bp);
+        fadeX = new View(c);
+        fadeX.setBackground(Ui.fade(GradientDrawable.Orientation.LEFT_RIGHT, Ui.BG, Ui.alpha(Ui.BG, 0.85f), Ui.alpha(Ui.BG, 0.15f)));
+        addView(fadeX, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.START));
+        fadeY = new View(c);
+        fadeY.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, 0x00000000, Ui.BG));
+        addView(fadeY, Ui.flp(Ui.MATCH, Ui.dp(c, 70), Gravity.BOTTOM));
+
+        LinearLayout col = Ui.column(c);
+        col.setGravity(Gravity.BOTTOM);
+        kicker = Ui.kicker(c, "");
+        platLogo = new ImageView(c);
+        platLogo.setScaleType(ImageView.ScaleType.FIT_START);
+        platLogo.setAdjustViewBounds(true);
+        platLogo.setVisibility(GONE);
+        title = Ui.display(c, "", 40);
+        meta = Ui.text(c, "", 14, Ui.MUTED, Ui.MEDIUM);
+        meta.setSingleLine(true);
+        meta.setEllipsize(TextUtils.TruncateAt.END);
+        plot = Ui.text(c, "", 14, 0xFFD9D5F2, Ui.MEDIUM);
+        plot.setMaxLines(3);
+        plot.setEllipsize(TextUtils.TruncateAt.END);
+        plot.setLineSpacing(Ui.dp(c, 3), 1f);
+        col.addView(platLogo, Ui.lp(Ui.WRAP, Ui.dp(c, 24)));
+        Ui.margins(platLogo, 0, 0, 0, Ui.dp(c, 8));
+        col.addView(kicker);
+        col.addView(title, Ui.lp(Ui.MATCH, Ui.WRAP));
+        col.addView(meta, Ui.lp(Ui.MATCH, Ui.WRAP));
+        col.addView(plot, Ui.lp(Ui.dp(c, 520), Ui.WRAP));
+        Ui.margins(kicker, 0, 0, 0, Ui.dp(c, 6));
+        Ui.margins(meta, 0, Ui.dp(c, 8), 0, 0);
+        Ui.margins(plot, 0, Ui.dp(c, 10), 0, 0);
+        FrameLayout.LayoutParams cp = Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.BOTTOM | Gravity.START);
+        cp.rightMargin = Ui.dp(c, 280);
+        addView(col, cp);
+    }
+
+    public void setPlatform(String p) { platform = p; }
+
+    /** Ajusta as sombras e a cor do texto pequeno ao visual da plataforma escolhida. */
+    public void setTheme(PlatformTheme t) {
+        boolean def = t == null || t.isDefault();
+        int bg = def ? Ui.BG : t.bgTop;
+        fadeX.setBackground(Ui.fade(GradientDrawable.Orientation.LEFT_RIGHT, bg, Ui.alpha(bg, 0.85f), Ui.alpha(bg, 0.15f)));
+        fadeY.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, 0x00000000, bg));
+        kicker.setTextColor(def ? Ui.GOLD : t.accent == Ui.TEXT ? Ui.MUTED : t.accent);
+        title.setTypeface(def ? Ui.DISPLAY : t.titleFace);
+    }
+
+    /** Logo da plataforma acima do título (Netflix, Max, Globoplay...). */
+    private void showLogo(String plat) {
+        String logo = Logos.platform(plat);
+        platLogo.setVisibility(logo == null ? GONE : VISIBLE);
+        if (logo != null) ImageLoader.load(platLogo, logo, Ui.dp(getContext(), 120), android.R.color.transparent, true);
+    }
+
+    public void show(Item it, String categoryName) {
+        if (it == null) return;
+        current = it;
+        String kind = "live".equals(it.type) ? "Canal ao vivo" : "series".equals(it.type) ? "Série" : "Filme";
+        String plat = platform != null ? platform : Catalog.platformOf(categoryName);
+        showLogo(plat);
+        if (Logos.platform(plat) != null) plat = null;
+        kicker.setText((kind + (categoryName != null && !"live".equals(it.type) ? " · " + clean(categoryName) : "")).toUpperCase(java.util.Locale.ROOT));
+        title.setText(it.name == null ? "" : it.name.toUpperCase(java.util.Locale.ROOT));
+        List<String> m = new ArrayList<>();
+        if (it.year != null) m.add(it.year);
+        if (rating(it.rating) != null) m.add("★ " + rating(it.rating));
+        if (it.genre != null && !it.genre.isEmpty()) m.add(it.genre);
+        if (plat != null) m.add(plat);
+        if (it.subtitle != null) m.add(it.subtitle);
+        meta.setText(TextUtils.join(" · ", m));
+        plot.setText(it.plot == null ? "" : it.plot);
+        float d = getResources().getDisplayMetrics().density;
+        String img = it.backdrop != null ? it.backdrop : it.image;
+        if (img != null && img.startsWith(ImageLoader.ASSET)) img = null; // logo de canal não vira fundo
+        if (img != null) ImageLoader.load(backdrop, img, (int) (520 * d), 0); else backdrop.setImageDrawable(null);
+        if (pending != null) ui.removeCallbacks(pending);
+        if ("movie".equals(it.type) || ("series".equals(it.type) && (it.plot == null || it.plot.isEmpty()))) {
+            final Item target = it;
+            pending = () -> fetch(target, categoryName);
+            ui.postDelayed(pending, 380);
+        }
+    }
+
+    private void fetch(Item it, String categoryName) {
+        String key = it.key();
+        JSONObject hit = infoCache.get(key);
+        if (hit != null) { apply(it, hit, categoryName); return; }
+        new Thread(() -> {
+            try {
+                JSONObject j = Api.info(it.type, it.id);
+                infoCache.put(key, j);
+                ui.post(() -> apply(it, j, categoryName));
+            } catch (Exception ignore) { }
+        }).start();
+    }
+
+    private void apply(Item it, JSONObject j, String categoryName) {
+        if (it != current) return;
+        JSONObject info = j.optJSONObject("info");
+        if (info == null) return;
+        List<String> m = new ArrayList<>();
+        String year = s(info, "releasedate", "releaseDate", "year");
+        if (year.length() >= 4) m.add(year.substring(0, 4)); else if (it.year != null) m.add(it.year);
+        String r = rating(s(info, "rating"));
+        if (r == null) r = rating(it.rating);
+        if (r != null) m.add("★ " + r);
+        String dur = duration(info);
+        if (dur != null) m.add(dur);
+        String genre = s(info, "genre");
+        if (!genre.isEmpty()) m.add(genre);
+        String plat = platform != null ? platform : Catalog.platformOf(categoryName);
+        if (plat != null && Logos.platform(plat) == null) m.add(plat);
+        meta.setText(TextUtils.join(" · ", m));
+        String p = s(info, "plot", "description");
+        if (!p.isEmpty()) plot.setText(p);
+        String bd = backdropOf(info);
+        float d = getResources().getDisplayMetrics().density;
+        if (bd != null) ImageLoader.load(backdrop, bd, (int) (520 * d), 0);
+    }
+
+    public static String backdropOf(JSONObject info) {
+        JSONArray arr = info.optJSONArray("backdrop_path");
+        if (arr != null && arr.length() > 0) { String b = arr.optString(0, ""); if (!b.isEmpty()) return b; }
+        String b = info.optString("backdrop_path", "");
+        if (!b.isEmpty() && !b.startsWith("[")) return b;
+        return null;
+    }
+
+    public static String duration(JSONObject info) {
+        String d = s(info, "duration");
+        if (d.matches("\\d{1,2}:\\d{2}:\\d{2}")) {
+            String[] p = d.split(":");
+            int h = Integer.parseInt(p[0]), min = Integer.parseInt(p[1]);
+            return h > 0 ? h + "h" + String.format(java.util.Locale.ROOT, "%02d", min) : min + " min";
+        }
+        int secs = info.optInt("duration_secs", 0);
+        if (secs > 0) { int h = secs / 3600, min = (secs % 3600) / 60; return h > 0 ? h + "h" + String.format(java.util.Locale.ROOT, "%02d", min) : min + " min"; }
+        return d.isEmpty() ? null : d;
+    }
+
+    public static String rating(String r) {
+        if (r == null) return null;
+        try {
+            double v = Double.parseDouble(r.replace(',', '.'));
+            if (v <= 0) return null;
+            return String.format(java.util.Locale.ROOT, "%.1f", v);
+        } catch (Exception e) { return null; }
+    }
+
+    static String s(JSONObject o, String... keys) {
+        if (o == null) return "";
+        for (String k : keys) {
+            String v = o.optString(k, "");
+            if (v != null && !v.isEmpty() && !"null".equals(v)) return v.trim();
+        }
+        return "";
+    }
+
+    /** Tira prefixos técnicos comuns dos nomes de categoria ("FILMES | AÇÃO" → "Ação"). */
+    static String clean(String category) {
+        if (category == null) return "";
+        String c = category.replaceAll("^[^|:]*[|:]\\s*", "").trim();
+        return c.isEmpty() ? category.trim() : c;
+    }
+
+    public void release() { if (pending != null) ui.removeCallbacks(pending); }
+}
