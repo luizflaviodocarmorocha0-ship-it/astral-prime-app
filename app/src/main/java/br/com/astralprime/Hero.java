@@ -35,6 +35,7 @@ public class Hero extends FrameLayout {
     private Runnable pending;
     private String platform;
     private final View fadeX, fadeY;
+    private int ambientBase=Ui.BG, ambientEnd=Ui.BG;
 
     public Hero(Context c) {
         super(c);
@@ -48,7 +49,7 @@ public class Hero extends FrameLayout {
         addView(fadeX, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.START));
         fadeY = new View(c);
         fadeY.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, 0x00000000, Ui.BG));
-        addView(fadeY, Ui.flp(Ui.MATCH, Ui.dp(c, 60), Gravity.BOTTOM));
+        addView(fadeY, Ui.flp(Ui.MATCH, Ui.dp(c, 112), Gravity.BOTTOM));
         poster = new ImageView(c);
         poster.setScaleType(ImageView.ScaleType.FIT_CENTER);
         poster.setVisibility(GONE);
@@ -58,6 +59,7 @@ public class Hero extends FrameLayout {
 
         LinearLayout col = Ui.column(c);
         col.setGravity(Gravity.BOTTOM);
+        col.setPadding(Ui.dp(c,4),0,0,Ui.dp(c,12));
         kicker = Ui.kicker(c, "");
         platLogo = new ImageView(c);
         platLogo.setScaleType(ImageView.ScaleType.FIT_START);
@@ -94,9 +96,9 @@ public class Hero extends FrameLayout {
     /** Ajusta as sombras e a cor do texto pequeno ao visual da plataforma escolhida. */
     public void setTheme(PlatformTheme t) {
         boolean def = t == null || t.isDefault();
-        int bg = def ? Ui.BG : t.bgTop;
-        fadeX.setBackground(Ui.fade(GradientDrawable.Orientation.LEFT_RIGHT, bg, Ui.alpha(bg, 0.85f), Ui.alpha(bg, 0.15f)));
-        fadeY.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, 0x00000000, bg));
+        ambientBase=def?Ui.BG:t.bgTop;
+        ambientEnd=def?Ui.BG:t.bgBottom;
+        tintArtwork(null);
         kicker.setTextColor(def ? Ui.GOLD : t.accent == Ui.TEXT ? Ui.MUTED : t.accent);
         title.setTypeface(def ? Ui.DISPLAY : t.titleFace);
     }
@@ -111,6 +113,7 @@ public class Hero extends FrameLayout {
     public void show(Item it, String categoryName) {
         if (it == null) return;
         current = it;
+        tintArtwork(null);
         String kind = "live".equals(it.type) ? "Canal ao vivo" : "series".equals(it.type) ? "Série" : "Filme";
         String plat = platform != null ? platform : Catalog.platformOf(categoryName);
         showLogo(plat);
@@ -171,15 +174,42 @@ public class Hero extends FrameLayout {
     }
 
     private void showArtwork(String landscape,String cover) {
+        Item selected=current;
         if (landscape != null && !landscape.isEmpty() && !landscape.startsWith(ImageLoader.ASSET)) {
             backdrop.setVisibility(VISIBLE);
             poster.setVisibility(GONE);
-            ImageLoader.load(backdrop,landscape,Ui.dp(getContext(),600),0);
+            ImageLoader.load(backdrop,landscape,Ui.dp(getContext(),600),0,false,
+                    bitmap -> { if(selected==current)tintArtwork(bitmap); });
             return;
         }
         backdrop.setVisibility(GONE);
         poster.setVisibility(cover==null || cover.startsWith(ImageLoader.ASSET) ? GONE : VISIBLE);
-        if(poster.getVisibility()==VISIBLE) ImageLoader.load(poster,cover,Ui.dp(getContext(),190),0);
+        if(poster.getVisibility()==VISIBLE) ImageLoader.load(poster,cover,Ui.dp(getContext(),190),0,false,
+                bitmap -> { if(selected==current)tintArtwork(bitmap); });
+    }
+
+    private void tintArtwork(android.graphics.Bitmap bitmap) {
+        int tone=ambientBase;
+        if(bitmap!=null&&!bitmap.isRecycled()){
+            float[] hsv=new float[3];
+            float best=0;
+            int picked=0;
+            for(int row=1;row<8;row++)for(int col=1;col<8;col++){
+                int color=bitmap.getPixel(col*(bitmap.getWidth()-1)/8,row*(bitmap.getHeight()-1)/8);
+                android.graphics.Color.colorToHSV(color,hsv);
+                float value=hsv[1]*hsv[2]*(1.25f-hsv[2]);
+                if(value>best){ best=value; picked=color; }
+            }
+            if(best>0.1f){
+                android.graphics.Color.colorToHSV(picked,hsv);
+                hsv[1]=Math.min(.65f,hsv[1]);
+                hsv[2]=.28f;
+                tone=android.graphics.Color.HSVToColor(hsv);
+            }
+        }
+        setBackground(Ui.fade(GradientDrawable.Orientation.TR_BL,tone,ambientBase,ambientEnd));
+        fadeX.setBackground(Ui.fade(GradientDrawable.Orientation.LEFT_RIGHT,Ui.alpha(tone,.9f),Ui.alpha(ambientBase,.48f),0x00000000));
+        fadeY.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM,0x00000000,Ui.alpha(ambientEnd,.54f),ambientEnd));
     }
 
     public static String backdropOf(JSONObject info) {

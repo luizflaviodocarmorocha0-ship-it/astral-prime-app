@@ -43,7 +43,13 @@ public final class ImageLoader {
         load(view, rawUrl, targetW, placeholder, false);
     }
 
-    public static void load(ImageView view, String rawUrl, int targetW, int placeholder, boolean alpha) {
+    interface ArtworkLoaded { void accept(Bitmap bitmap); }
+
+    public static void load(ImageView view,String rawUrl,int targetW,int placeholder,boolean alpha) {
+        load(view,rawUrl,targetW,placeholder,alpha,null);
+    }
+
+    static void load(ImageView view, String rawUrl, int targetW, int placeholder, boolean alpha, ArtworkLoaded callback) {
         final String url = rawUrl != null && rawUrl.startsWith(ASSET) ? rawUrl : Api.abs(rawUrl);
         final android.content.res.AssetManager assets = view.getContext().getAssets();
         if (url != null && url.matches("asset://platforms/(crunchyroll|universal-plus)\\.png")) view.setColorFilter(0xFFF5F0FF);
@@ -53,14 +59,19 @@ public final class ImageLoader {
         final String key = cacheKey(url,targetW,alpha);
         final android.content.Context context=view.getContext().getApplicationContext();
         Bitmap hit = cache.get(key);
-        if (hit != null) { view.setImageBitmap(hit); return; }
+        if (hit != null) { view.setImageBitmap(hit); if(callback!=null)callback.accept(hit); return; }
         view.setImageResource(placeholder);
         pool.execute(() -> {
             if (!url.equals(view.getTag(R.id.img_url))) return; // a célula já foi reciclada
             Bitmap b = url.startsWith(ASSET) ? asset(assets, url.substring(ASSET.length()), targetW) : fetch(context,url, targetW, alpha);
             if (b == null) return;
             cache.put(key, b);
-            main.post(() -> { if (url.equals(view.getTag(R.id.img_url))) view.setImageBitmap(b); });
+            main.post(() -> {
+                if(url.equals(view.getTag(R.id.img_url))){
+                    view.setImageBitmap(b);
+                    if(callback!=null)callback.accept(b);
+                }
+            });
         });
     }
 

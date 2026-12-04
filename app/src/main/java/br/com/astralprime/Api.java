@@ -70,6 +70,7 @@ public final class Api {
     public static boolean hasSavedLogin() { return recovery != null && !recovery.isEmpty(); }
 
     public static void logout() {
+        trialEndsAt=0;
         catalogCacheAllowed=false;
         CatalogDisk.clear(app,user);
         Catalog.clear();
@@ -359,25 +360,39 @@ public final class Api {
         } catch (java.net.MalformedURLException error) { return false; }
     }
 
-    public static JSONObject startTvLogin() throws ApiException {
-        return tvPost("/api/tv/start", new JSONObject(), false, false);
+    static volatile long trialEndsAt;
+
+    static void startDeviceTrial(Context context) throws ApiException {
+        String id=android.provider.Settings.Secure.getString(context.getContentResolver(),
+                android.provider.Settings.Secure.ANDROID_ID);
+        if(id==null||!id.matches("[a-fA-F0-9]{8,32}")||"9774d56d682e549c".equalsIgnoreCase(id)||id.matches("0+"))
+            throw new ApiException(400,"Esta TV não disponibilizou um identificador para o teste.");
+        try {
+            byte[] digest=java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(("astral-prime-tv-v1:"+id).getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex=new StringBuilder(64);
+            for(byte value:digest) hex.append(String.format(java.util.Locale.ROOT,"%02x",value&255));
+            tvPost("/api/tv/trial/start",new JSONObject().put("device",hex.toString()),false,true);
+        } catch (ApiException error) { throw error; }
+        catch(Exception error) { throw new ApiException(400,"Não foi possível identificar esta TV."); }
     }
 
-    public static boolean pollTvLogin(String code, String deviceKey) throws ApiException {
+    static void updateTrial(JSONObject profile) {
+        trialEndsAt=0;
+        if(!"teste".equals(profile.optString("tipo")))return;
+        String iso=profile.optString("expira_em",profile.optString("validade_em"));
         try {
-            JSONObject data = new JSONObject().put("code", code).put("deviceKey", deviceKey);
-            String state = tvPost("/api/tv/poll", data, false, true).optString("state");
-            if ("expired".equals(state)) throw new ApiException(410, "QR vencido. Gere outro código.");
-            return "approved".equals(state);
-        } catch (org.json.JSONException error) {
-            throw new ApiException(400, "Código da TV inválido.");
-        }
+            java.text.SimpleDateFormat fmt=new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",java.util.Locale.ROOT);
+            fmt.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+            java.util.Date expiry=fmt.parse(iso);
+            if(expiry!=null)trialEndsAt=expiry.getTime();
+        } catch(java.text.ParseException ignored) { }
     }
 
     public static String renewalQr(String plan) throws ApiException {
         try {
             String url = tvPost("/api/tv/renewal/start", new JSONObject().put("plan", plan), true, false).optString("url");
-            if (!url.matches("https://tv\\.astralprime\\.com\\.br/#renovar=[a-f0-9]{48}"))
+            if (!url.matches("https://tv\\.(?:astralprime|pastoralprime)\\.com\\.br/#renovar=[a-f0-9]{48}"))
                 throw new ApiException(502, "QR de renovação indisponível.");
             return url;
         } catch (org.json.JSONException error) {
@@ -403,10 +418,15 @@ public final class Api {
                 out.write(payload.toString().getBytes(StandardCharsets.UTF_8));
             }
             int status = connection.getResponseCode();
-            if (status < 200 || status >= 300)
+            if (status < 200 || status >= 300) {
+                String message="";
+                try { message=new JSONObject(readAll(connection.getErrorStream())).optString("erro"); }
+                catch(Exception ignored){ }
+                if(!message.isEmpty())throw new ApiException(status,message);
                 throw new ApiException(status, status == 404 ? "Pareamento ainda indisponível no site." : "Não foi possível conectar ao serviço de TV agora.");
+            }
             JSONObject data = new JSONObject(readAll(connection.getInputStream()));
-            if (acceptsSession && "approved".equals(data.optString("state"))) {
+            if (acceptsSession && data.optBoolean("ok")) {
                 String username = data.optString("usuario");
                 String session = extractSession(connection.getHeaderFields());
                 if (session == null || !username.matches("[A-Za-z0-9._-]{3,80}"))
