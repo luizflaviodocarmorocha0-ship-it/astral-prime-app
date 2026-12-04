@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Astral Prime</string>
+    <string name="login_subtitle">Entre com seu acesso</string>
+    <string name="login_user_hint">Usuário</string>
+    <string name="login_pass_hint">Senha</string>
+    <string name="login_button">ENTRAR</string>
+    <string name="login_help">Use o usuário e a senha do seu acesso (teste ou assinatura).</string>
+</resources>

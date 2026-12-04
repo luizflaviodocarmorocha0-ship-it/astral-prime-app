@@ -1,9 +1,15 @@
-# Astral Prime — App Android
+# Astral Prime para Android
 
-APK do app Astral Prime (cliente do site astralprime.com.br) para TV Box, Fire Stick e celular.
+Aplicativo nativo para celular Android, Android TV, TV Box e Fire Stick. Usa a API do player da Astral Prime para login, catálogo e reprodução. Na TV, a navegação usa o controle remoto.
 
-**Baixar:** veja a aba **Releases** deste repositorio → `AstralPrime-vX.Y.apk`.
+## Gerar o APK
 
-Instalar via Downloader (Fire TV): use o link direto do asset do Release.
+Com JDK 17 e Android SDK 34 instalados, configure o SDK pelo Android Studio ou pelo arquivo local `local.properties`. No Windows, execute:
 
-Build debug. Pacote: br.com.astralprime.
+```powershell
+.\gradlew.bat assembleRelease lintRelease
+```
+
+O APK fica em `app/build/outputs/apk/release/app-release.apk`. Essa variante é otimizada e assinada com a chave debug local para testes. Atualizar uma instalação existente exige uma assinatura compatível com a versão instalada.
+
+Veja [ANDROID.md](ANDROID.md) para conhecer a arquitetura, a navegação e as limitações do aplicativo.

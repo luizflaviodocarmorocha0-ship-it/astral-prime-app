@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home nativa para TV: menu | categorias | grade. Margens de overscan para TV/Fire Stick. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal"
+    android:background="@color/bg"
+    android:paddingLeft="20dp"
+    android:paddingRight="20dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="14dp">
+
+    <!-- Menu lateral -->
+    <LinearLayout
+        android:id="@+id/nav"
+        android:layout_width="150dp"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingRight="10dp">
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginBottom="16dp"
+            android:src="@drawable/ic_brand"
+            android:scaleType="fitStart"
+            android:contentDescription="@string/app_name" />
+
+        <TextView android:id="@+id/nav_live" style="@style/NavItem" android:text="Canais" />
+        <TextView android:id="@+id/nav_movie" style="@style/NavItem" android:text="Filmes" />
+        <TextView android:id="@+id/nav_series" style="@style/NavItem" android:text="Séries" />
+        <TextView android:id="@+id/nav_search" style="@style/NavItem" android:text="Buscar" />
+
+        <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+
+        <TextView android:id="@+id/nav_logout" style="@style/NavItem" android:text="Sair" />
+        <TextView
+            android:id="@+id/user_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingLeft="14dp"
+            android:paddingTop="6dp"
+            android:textColor="@color/muted"
+            android:textSize="11sp"
+            android:maxLines="1"
+            android:ellipsize="end" />
+    </LinearLayout>
+
+    <!-- Categorias -->
+    <LinearLayout
+        android:id="@+id/cat_col"
+        android:layout_width="220dp"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:background="@drawable/card_bg"
+        android:padding="8dp">
+
+        <TextView
+            android:id="@+id/cat_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingLeft="8dp"
+            android:paddingBottom="6dp"
+            android:textColor="@color/muted"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:letterSpacing="0.1"
+            android:text="CATEGORIAS" />
+
+        <br.com.astralprime.TvRecyclerView
+            android:id="@+id/cat_list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scrollbars="vertical"
+            android:clipToPadding="false" />
+    </LinearLayout>
+
+    <!-- Conteúdo -->
+    <FrameLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:paddingLeft="12dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingBottom="6dp">
+                <TextView
+                    android:id="@+id/grid_title"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textColor="@color/text"
+                    android:textSize="20sp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+                <TextView
+                    android:id="@+id/grid_count"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/muted"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/search_field"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginBottom="8dp"
+                android:background="@drawable/input_bg"
+                android:hint="Digite o nome do canal, filme ou série"
+                android:textColorHint="@color/muted"
+                android:textColor="@color/text"
+                android:textSize="16sp"
+                android:paddingLeft="14dp"
+                android:paddingRight="14dp"
+                android:inputType="text"
+                android:imeOptions="actionSearch"
+                android:singleLine="true"
+                android:visibility="gone" />
+
+            <br.com.astralprime.TvRecyclerView
+                android:id="@+id/grid"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:paddingTop="6dp"
+                android:paddingBottom="24dp"
+                android:paddingLeft="4dp"
+                android:paddingRight="4dp"
+                android:clipToPadding="false"
+                android:clipChildren="false"
+                android:scrollbars="vertical" />
+        </LinearLayout>
+
+        <ProgressBar
+            android:id="@+id/progress"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="center"
+            android:indeterminateTint="@color/accent"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/status_box"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:orientation="vertical"
+            android:gravity="center_horizontal"
+            android:visibility="gone">
+            <TextView
+                android:id="@+id/status_text"
+                android:layout_width="360dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:textColor="@color/muted"
+                android:textSize="15sp" />
+            <Button
+                android:id="@+id/retry"
+                android:layout_width="220dp"
+                android:layout_height="50dp"
+                android:layout_marginTop="16dp"
+                android:background="@drawable/btn_login"
+                android:text="Tentar de novo"
+                android:textColor="@color/text"
+                android:textAllCaps="false"
+                android:textSize="16sp"
+                android:focusable="true" />
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>
