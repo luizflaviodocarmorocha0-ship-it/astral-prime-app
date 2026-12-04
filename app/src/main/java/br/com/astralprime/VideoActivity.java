@@ -406,8 +406,16 @@ public class VideoActivity extends Activity {
         Store.saveProgress(this, queue.get(idx), pos, dur);
     }
 
+    private final Runnable expireTrial=() -> {
+        if(Api.trialEndsAt>0&&System.currentTimeMillis()>=Api.trialEndsAt) {
+            if(player!=null)player.pause();
+            finish();
+        }
+    };
+
     @Override
     protected void onPause() {
+        ui.removeCallbacks(expireTrial);
         super.onPause();
         saveProgress();
         if (player != null) player.setPlayWhenReady(false);
@@ -416,6 +424,11 @@ public class VideoActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if(Api.trialEndsAt>0){
+            long delay=Api.trialEndsAt-System.currentTimeMillis();
+            if(delay<=0){ expireTrial.run(); return; }
+            ui.postDelayed(expireTrial,delay);
+        }
         immersive();
         if (player != null && player.getPlaybackState() != Player.STATE_IDLE) {
             if (live) player.seekToDefaultPosition();
