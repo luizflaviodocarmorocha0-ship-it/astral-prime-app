@@ -33,7 +33,6 @@ public class HomeActivity extends Activity {
     private long lastBack;
     private boolean railOpen;
     private int railClosed, railOpenW;
-    private Runnable pendingShow = () -> { };
     private boolean resumedOnce;
     private NumberZap zap;
     private int swallowUp = -1;
@@ -93,18 +92,9 @@ public class HomeActivity extends Activity {
             ip.bottomMargin = Ui.dp(this, 10);
             rail.addView(item, ip);
             item.setOnClickListener(v -> { show(idx); screens[idx].focusDefault(); });
-            item.setOnFocusChangeListener((v, has) -> {
-                rail.removeCallbacks(pendingShow);
-                if (!has || idx == current) return;
-                // Espera o usuário parar no item: passar pelo menu não carrega todas as seções.
-                pendingShow = () -> show(idx);
-                rail.postDelayed(pendingShow, 260);
-            });
             item.setOnKeyListener((v, code, ev) -> {
-                if (ev.getAction() != KeyEvent.ACTION_DOWN || code != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
-                rail.removeCallbacks(pendingShow);
-                show(idx);
-                screens[idx].focusDefault();
+                if (ev.getAction() != KeyEvent.ACTION_DOWN || code != KeyEvent.KEYCODE_DPAD_RIGHT || current < 0) return false;
+                screens[current].focusDefault();
                 return true;
             });
             railItems[i] = item;
@@ -222,6 +212,17 @@ public class HomeActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent ev) {
+        if (ev.getAction()==KeyEvent.ACTION_DOWN && ev.getKeyCode()==KeyEvent.KEYCODE_DPAD_LEFT && current>=0) {
+            View focused=getCurrentFocus();
+            if (focused!=null && isInside(focused,content)) {
+                View next=focused.focusSearch(View.FOCUS_LEFT);
+                if (next==null || isInside(next,rail)) {
+                    railItems[current].requestFocus();
+                    return true;
+                }
+            }
+        }
+
         int k = ev.getKeyCode();
         boolean digit = k >= KeyEvent.KEYCODE_0 && k <= KeyEvent.KEYCODE_9;
         boolean typing = getCurrentFocus() instanceof android.widget.EditText;

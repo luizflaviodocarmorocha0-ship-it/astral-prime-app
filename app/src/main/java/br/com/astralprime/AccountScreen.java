@@ -48,7 +48,7 @@ import java.util.TimeZone;
  */
 public class AccountScreen implements Screen {
 
-    static final String ASSINE = "https://assine.astralprime.com.br/?plano=";
+    private int qrGeneration;
     /** Atendimento (Vendas 1) — o mesmo número público do site. */
     static final String WHATSAPP = "https://wa.me/5511987470505";
     static final String WHATSAPP_LABEL = "(11) 98747-0505";
@@ -310,7 +310,15 @@ public class AccountScreen implements Screen {
 
     private void showAccess() {
         String user = Api.user() == null ? "—" : Api.user();
-        String pass = Api.password();
+        new Thread(() -> {
+            String pass="";
+            try { pass=Api.devicePassword(); } catch (Api.ApiException ignored) { }
+            final String password=pass;
+            a.runOnUiThread(() -> { if (!a.isFinishing()) showCredentials(user,password); });
+        },"astral-access").start();
+    }
+
+    private void showCredentials(String user,String pass) {
         LinearLayout box = Ui.column(a);
         int p = Ui.dp(a, 22);
         box.setPadding(p, Ui.dp(a, 8), p, 0);
@@ -470,7 +478,7 @@ public class AccountScreen implements Screen {
             lp.bottomMargin = Ui.dp(a, 6);
             row.setContentDescription(p.name + ", " + period(p.days) + ", R$ " + money(p.cents));
             row.setOnFocusChangeListener((v, has) -> { if (has) select(p); });
-            row.setOnClickListener(v -> select(p));
+            row.setOnClickListener(v -> { select(p); createRenewalQr(p); });
             row.setTag(p);
             planList.addView(row, lp);
         }
@@ -487,7 +495,9 @@ public class AccountScreen implements Screen {
         selected = p;
         for (int i = 0; i < planList.getChildCount(); i++) planList.getChildAt(i).setActivated(planList.getChildAt(i).getTag() == p);
         payTitle.setText((p.name + " · R$ " + money(p.cents)).toUpperCase(Locale.ROOT));
-        qr.setImageBitmap(qrBitmap(payUrl(p), Ui.dp(a, 120)));
+        qrGeneration++;
+        qr.setImageDrawable(null);
+        payHint.setText("Pressione OK no plano para gerar o QR Code.");
         qr.setContentDescription("QR Code para pagar o plano " + p.name);
     }
 
@@ -495,7 +505,7 @@ public class AccountScreen implements Screen {
     private void renewNow() {
         Plan cur = currentPlan != null ? find(currentPlan.id) : null;
         if (cur == null) cur = find("trimestral");
-        if (cur != null) select(cur);
+        if (cur != null) { select(cur); createRenewalQr(cur); }
         focusPlans();
         Toast.makeText(a, "Escaneie o QR Code com o celular para pagar.", Toast.LENGTH_SHORT).show();
     }
@@ -505,24 +515,29 @@ public class AccountScreen implements Screen {
         if (planList.getChildCount() > 0) planList.getChildAt(0).requestFocus();
     }
 
-    /**
-     * Link do QR: plano escolhido + usuário logado na TV, para o Assine já abrir com o acesso
-     * preenchido. A senha não vai na URL (ficaria no histórico do celular e em logs).
-     */
-    static String payUrl(Plan p) {
-        String user = Api.user();
-        String url = ASSINE + p.id;
-        if (user != null && !user.isEmpty()) {
-            try { url += "&usuario=" + java.net.URLEncoder.encode(user, "UTF-8"); } catch (java.io.UnsupportedEncodingException ignore) { }
-        }
-        return url;
+    private void createRenewalQr(Plan plan) {
+        int request=++qrGeneration;
+        qr.setImageDrawable(null);
+        payHint.setText("Preparando QR Code…");
+        new Thread(() -> {
+            try {
+                Bitmap code=qrBitmap(Api.renewalQr(plan.id),420);
+                a.runOnUiThread(() -> {
+                    if (!visible || request!=qrGeneration) return;
+                    qr.setImageBitmap(code);
+                    payHint.setText(code==null ? "Não foi possível gerar o QR." : "Escaneie para renovar esta conta. Código de uso único, válido por 5 minutos.");
+                });
+            } catch (Api.ApiException error) {
+                a.runOnUiThread(() -> { if (visible && request==qrGeneration) payHint.setText(error.getMessage()); });
+            }
+        },"astral-tv-renew").start();
     }
 
     /** Gera o QR localmente (nenhum serviço externo recebe a URL). */
     static Bitmap qrBitmap(String text, int size) {
         try {
             Map<EncodeHintType, Object> hints = new EnumMap<>(EncodeHintType.class);
-            hints.put(EncodeHintType.MARGIN, 0);
+            hints.put(EncodeHintType.MARGIN, 4);
             hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M);
             BitMatrix m = new QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, hints);
             int w = m.getWidth(), h = m.getHeight();
@@ -622,7 +637,7 @@ public class AccountScreen implements Screen {
         periodLabel.setText(per.toString());
         screensLine.setText(telas > 0 ? "Conectado agora · seu plano permite " + telas + (telas == 1 ? " tela" : " telas ao mesmo tempo") : "Conectado agora");
         renewBtn.setText(trial ? "Assinar agora" : "Renovar agora");
-        if (trial) payHint.setText("Gostou do teste? Escaneie para assinar com Pix, cartão ou boleto. Use no Assine o mesmo usuário deste aparelho. A TV atualiza sozinha.");
+
     }
 
     static long parseIso(String iso) {

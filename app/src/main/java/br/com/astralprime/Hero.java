@@ -28,7 +28,7 @@ public class Hero extends FrameLayout {
 
     private static final LruCache<String, JSONObject> infoCache = new LruCache<>(120);
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private final ImageView backdrop;
+    private final ImageView backdrop, poster;
     private final TextView kicker, title, meta, plot;
     private final ImageView platLogo;
     private Item current;
@@ -48,7 +48,13 @@ public class Hero extends FrameLayout {
         addView(fadeX, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.START));
         fadeY = new View(c);
         fadeY.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, 0x00000000, Ui.BG));
-        addView(fadeY, Ui.flp(Ui.MATCH, Ui.dp(c, 70), Gravity.BOTTOM));
+        addView(fadeY, Ui.flp(Ui.MATCH, Ui.dp(c, 60), Gravity.BOTTOM));
+        poster = new ImageView(c);
+        poster.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        poster.setVisibility(GONE);
+        FrameLayout.LayoutParams posterParams=Ui.flp(Ui.dp(c,160),Ui.MATCH,Gravity.END);
+        posterParams.setMargins(0,Ui.dp(c,8),Ui.dp(c,18),Ui.dp(c,8));
+        addView(poster,posterParams);
 
         LinearLayout col = Ui.column(c);
         col.setGravity(Gravity.BOTTOM);
@@ -57,12 +63,16 @@ public class Hero extends FrameLayout {
         platLogo.setScaleType(ImageView.ScaleType.FIT_START);
         platLogo.setAdjustViewBounds(true);
         platLogo.setVisibility(GONE);
-        title = Ui.display(c, "", 40);
+        title = Ui.display(c, "", 36);
+        title.setMaxLines(1);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        if(android.os.Build.VERSION.SDK_INT>=26)
+            title.setAutoSizeTextTypeUniformWithConfiguration(19,36,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         meta = Ui.text(c, "", 14, Ui.MUTED, Ui.MEDIUM);
         meta.setSingleLine(true);
         meta.setEllipsize(TextUtils.TruncateAt.END);
         plot = Ui.text(c, "", 14, 0xFFD9D5F2, Ui.MEDIUM);
-        plot.setMaxLines(3);
+        plot.setMaxLines(2);
         plot.setEllipsize(TextUtils.TruncateAt.END);
         plot.setLineSpacing(Ui.dp(c, 3), 1f);
         col.addView(platLogo, Ui.lp(Ui.WRAP, Ui.dp(c, 24)));
@@ -70,12 +80,12 @@ public class Hero extends FrameLayout {
         col.addView(kicker);
         col.addView(title, Ui.lp(Ui.MATCH, Ui.WRAP));
         col.addView(meta, Ui.lp(Ui.MATCH, Ui.WRAP));
-        col.addView(plot, Ui.lp(Ui.dp(c, 520), Ui.WRAP));
+        col.addView(plot, Ui.lp(Ui.MATCH, Ui.WRAP));
         Ui.margins(kicker, 0, 0, 0, Ui.dp(c, 6));
         Ui.margins(meta, 0, Ui.dp(c, 8), 0, 0);
         Ui.margins(plot, 0, Ui.dp(c, 10), 0, 0);
         FrameLayout.LayoutParams cp = Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.BOTTOM | Gravity.START);
-        cp.rightMargin = Ui.dp(c, 280);
+        cp.rightMargin = Ui.dp(c, 195);
         addView(col, cp);
     }
 
@@ -115,12 +125,9 @@ public class Hero extends FrameLayout {
         if (it.subtitle != null) m.add(it.subtitle);
         meta.setText(TextUtils.join(" · ", m));
         plot.setText(it.plot == null ? "" : it.plot);
-        float d = getResources().getDisplayMetrics().density;
-        String img = it.backdrop != null ? it.backdrop : it.image;
-        if (img != null && img.startsWith(ImageLoader.ASSET)) img = null; // logo de canal não vira fundo
-        if (img != null) ImageLoader.load(backdrop, img, (int) (520 * d), 0); else backdrop.setImageDrawable(null);
+        showArtwork(it.backdrop,it.image);
         if (pending != null) ui.removeCallbacks(pending);
-        if ("movie".equals(it.type) || ("series".equals(it.type) && (it.plot == null || it.plot.isEmpty()))) {
+        if ("movie".equals(it.type) || "series".equals(it.type)) {
             final Item target = it;
             pending = () -> fetch(target, categoryName);
             ui.postDelayed(pending, 380);
@@ -128,7 +135,7 @@ public class Hero extends FrameLayout {
     }
 
     private void fetch(Item it, String categoryName) {
-        String key = it.key();
+        String key = Api.user()+":"+it.key();
         JSONObject hit = infoCache.get(key);
         if (hit != null) { apply(it, hit, categoryName); return; }
         new Thread(() -> {
@@ -160,8 +167,19 @@ public class Hero extends FrameLayout {
         String p = s(info, "plot", "description");
         if (!p.isEmpty()) plot.setText(p);
         String bd = backdropOf(info);
-        float d = getResources().getDisplayMetrics().density;
-        if (bd != null) ImageLoader.load(backdrop, bd, (int) (520 * d), 0);
+        if (bd != null) showArtwork(bd,it.image);
+    }
+
+    private void showArtwork(String landscape,String cover) {
+        if (landscape != null && !landscape.isEmpty() && !landscape.startsWith(ImageLoader.ASSET)) {
+            backdrop.setVisibility(VISIBLE);
+            poster.setVisibility(GONE);
+            ImageLoader.load(backdrop,landscape,Ui.dp(getContext(),600),0);
+            return;
+        }
+        backdrop.setVisibility(GONE);
+        poster.setVisibility(cover==null || cover.startsWith(ImageLoader.ASSET) ? GONE : VISIBLE);
+        if(poster.getVisibility()==VISIBLE) ImageLoader.load(poster,cover,Ui.dp(getContext(),190),0);
     }
 
     public static String backdropOf(JSONObject info) {

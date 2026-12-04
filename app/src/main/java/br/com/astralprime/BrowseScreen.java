@@ -36,7 +36,10 @@ public class BrowseScreen implements Screen {
     private Catalog.Platform platform;
     private List<Item> top10 = new ArrayList<>();
     private boolean loaded, loading;
-    private int token;
+    private volatile int token;
+    private final java.util.concurrent.ExecutorService shelves=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final Map<String,List<Rows.Row>> platformRows=new java.util.concurrent.ConcurrentHashMap<>();
+    private boolean focusNewRows;
 
     public BrowseScreen(HomeActivity a, String mode) {
         this.a = a;
@@ -61,7 +64,7 @@ public class BrowseScreen implements Screen {
         status = Ui.text(a, "", 16, Ui.MUTED, Ui.MEDIUM);
         status.setVisibility(View.GONE);
         heroBox.addView(status, Ui.flp(Ui.WRAP, Ui.WRAP, Gravity.CENTER));
-        LinearLayout.LayoutParams hp = Ui.lp(Ui.MATCH, 0, 0.47f);
+        LinearLayout.LayoutParams hp = Ui.lp(Ui.MATCH, 0, 0.52f);
         hp.topMargin = Ui.dp(a, 6);
         root.addView(heroBox, hp);
 
@@ -125,7 +128,7 @@ public class BrowseScreen implements Screen {
     private void addChip(String label, Catalog.Platform p) {
         String logo = p == null ? null : Logos.platform(p.label);
         View c = logo != null ? Ui.logoChip(a, logo, label) : Ui.chip(a, label);
-        c.setOnClickListener(v -> { showPlatform(p); rows.focusFirst(); });
+        c.setOnClickListener(v -> { focusNewRows=true; showPlatform(p); });
         c.setTag(p);
         chips.addView(c);
     }
@@ -136,7 +139,9 @@ public class BrowseScreen implements Screen {
         for (int i = 0; i < chips.getChildCount(); i++) chips.getChildAt(i).setActivated(chips.getChildAt(i).getTag() == p);
         applyTheme(PlatformTheme.of(p == null ? null : p.label));
         status.setVisibility(View.GONE);
-        if (p != null) { showImmersive(p); return; }
+        if (p != null) { showImmersiveAsync(p); return; }
+        token++;
+        progress.setVisibility(View.GONE);
         List<Rows.Row> list = new ArrayList<>();
         {
             List<Item> cont = continueFor(mode);
@@ -151,6 +156,7 @@ public class BrowseScreen implements Screen {
             list.add(new Rows.Row(logo != null ? stripPlatform(Hero.clean(e.getKey())) : Hero.clean(e.getKey()), e.getValue(), false).logo(logo));
         }
         rows.setRows(list);
+        if (focusNewRows) { focusNewRows=false; rows.focusFirst(); }
         if (!list.isEmpty() && !list.get(0).items.isEmpty()) hero.show(list.get(0).items.get(0), categoryName(list.get(0).items.get(0)));
         else { status.setText("Nenhum título nesta seleção."); status.setVisibility(View.VISIBLE); }
     }
@@ -167,7 +173,33 @@ public class BrowseScreen implements Screen {
      * Modo imersivo da plataforma: Top 10 e novidades dela, as categorias da própria origem
      * (sem repetir o nome da plataforma) e prateleiras por gênero (Séries de drama, Novelas...).
      */
-    private void showImmersive(Catalog.Platform p) {
+    private void showImmersiveAsync(Catalog.Platform p) {
+        final int task=++token;
+        List<Rows.Row> saved=platformRows.get(p.label);
+        if(saved!=null){ bindImmersive(saved); return; }
+        progress.setVisibility(View.VISIBLE);
+        shelves.execute(() -> {
+            if(task!=token) return;
+            List<Rows.Row> result=buildImmersive(p);
+            platformRows.put(p.label,result);
+            a.runOnUiThread(() -> { if(task==token && !a.isFinishing()) bindImmersive(result); });
+        });
+    }
+
+    private void bindImmersive(List<Rows.Row> list) {
+        progress.setVisibility(View.GONE);
+        rows.setRows(list);
+        if(focusNewRows){ focusNewRows=false; rows.post(rows::focusFirst); }
+        if(!list.isEmpty()&&!list.get(0).items.isEmpty())
+            hero.show(list.get(0).items.get(0),categoryName(list.get(0).items.get(0)));
+        else { status.setText("Nenhum título nesta seleção."); status.setVisibility(View.VISIBLE); }
+    }
+
+    private static List<Item> preview(List<Item> items) {
+        return items.size()<=40?items:new ArrayList<>(items.subList(0,40));
+    }
+
+    private List<Rows.Row> buildImmersive(Catalog.Platform p) {
         PlatformTheme t = PlatformTheme.of(p.label);
         boolean series = "series".equals(mode);
         String kind = series ? "Séries" : "Filmes";
@@ -184,12 +216,11 @@ public class BrowseScreen implements Screen {
             if (!p.matches(c.name)) continue;
             String name = stripPlatform(Hero.clean(c.name));
             if ("Destaques".equals(name)) name = series ? "Séries em destaque" : "Filmes em destaque";
-            list.add(new Rows.Row(name, section.items(c.id), false));
+            list.add(new Rows.Row(name, preview(section.items(c.id)), false));
         }
-        for (Map.Entry<String, List<Item>> e : Catalog.byGenre(all, kind, 5).entrySet()) list.add(new Rows.Row(e.getKey(), e.getValue(), false));
-        rows.setRows(list);
-        if (!list.isEmpty() && !list.get(0).items.isEmpty()) hero.show(list.get(0).items.get(0), categoryName(list.get(0).items.get(0)));
-        else { status.setText("Nenhum título nesta seleção."); status.setVisibility(View.VISIBLE); }
+        for(Map.Entry<String,List<Item>> e:Catalog.byGenre(all,kind,5).entrySet())
+            list.add(new Rows.Row(e.getKey(),preview(e.getValue()),false));
+        return list;
     }
 
     /** Itens de "Continuar assistindo" (filmes ou episódios) como cartões. */
@@ -313,5 +344,5 @@ public class BrowseScreen implements Screen {
         if (loaded && !rows.hasFocus()) showPlatform(platform);
     }
 
-    @Override public void onDestroy() { token++; hero.release(); }
+    @Override public void onDestroy() { token++; shelves.shutdownNow(); platformRows.clear(); hero.release(); }
 }

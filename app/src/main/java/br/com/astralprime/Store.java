@@ -22,7 +22,7 @@ public final class Store {
     private static final String K_SERIES = "series_last";
     private static final int MAX_PROGRESS = 60;
 
-    private static SharedPreferences p(Context c) { return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
+    private static SharedPreferences p(Context c) { return c.getApplicationContext().getSharedPreferences(PREFS+"_"+(Api.user()==null?"signed_out":Api.user()), Context.MODE_PRIVATE); }
 
     private static JSONObject obj(Context c, String k) {
         try { return new JSONObject(p(c).getString(k, "{}")); } catch (Exception e) { return new JSONObject(); }

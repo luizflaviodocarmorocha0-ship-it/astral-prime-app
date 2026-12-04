@@ -192,7 +192,7 @@ public class VideoActivity extends Activity {
     private void startRoute(long startPos) {
         String u = routes.get(routeIdx);
         Map<String, String> headers = new HashMap<>();
-        if (u.startsWith(Api.BASE) && Api.cookie() != null) {
+        if (Api.trustedSite(u) && Api.cookie() != null) {
             // O cookie de sessão só vai para o próprio site, nunca para a CDN de terceiros.
             headers.put("Cookie", Api.cookie());
             headers.put("Referer", Api.BASE + "/assistir");

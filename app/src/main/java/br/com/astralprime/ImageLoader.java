@@ -31,10 +31,10 @@ public final class ImageLoader {
         cache = new LruCache<String, Bitmap>(maxKb / 6) {
             @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount() / 1024; }
         };
-        LinkedBlockingDeque<Runnable> q = new LinkedBlockingDeque<Runnable>() {
+        LinkedBlockingDeque<Runnable> q = new LinkedBlockingDeque<Runnable>(350) {
             @Override public boolean offer(Runnable r) { return super.offerFirst(r); }
         };
-        pool = new ThreadPoolExecutor(4, 4, 30, TimeUnit.SECONDS, q);
+        pool = new ThreadPoolExecutor(3, 3, 30, TimeUnit.SECONDS, q, new ThreadPoolExecutor.DiscardPolicy());
     }
 
     private ImageLoader() { }
@@ -46,16 +46,20 @@ public final class ImageLoader {
     public static void load(ImageView view, String rawUrl, int targetW, int placeholder, boolean alpha) {
         final String url = rawUrl != null && rawUrl.startsWith(ASSET) ? rawUrl : Api.abs(rawUrl);
         final android.content.res.AssetManager assets = view.getContext().getAssets();
+        if (url != null && url.matches("asset://platforms/(crunchyroll|universal-plus)\\.png")) view.setColorFilter(0xFFF5F0FF);
+        else view.clearColorFilter();
         view.setTag(R.id.img_url, url);
         if (url == null) { view.setImageResource(placeholder); return; }
-        Bitmap hit = cache.get(url);
+        final String key = cacheKey(url,targetW,alpha);
+        final android.content.Context context=view.getContext().getApplicationContext();
+        Bitmap hit = cache.get(key);
         if (hit != null) { view.setImageBitmap(hit); return; }
         view.setImageResource(placeholder);
         pool.execute(() -> {
             if (!url.equals(view.getTag(R.id.img_url))) return; // a célula já foi reciclada
-            Bitmap b = url.startsWith(ASSET) ? asset(assets, url.substring(ASSET.length()), targetW) : fetch(url, targetW, alpha);
+            Bitmap b = url.startsWith(ASSET) ? asset(assets, url.substring(ASSET.length()), targetW) : fetch(context,url, targetW, alpha);
             if (b == null) return;
-            cache.put(url, b);
+            cache.put(key, b);
             main.post(() -> { if (url.equals(view.getTag(R.id.img_url))) view.setImageBitmap(b); });
         });
     }
@@ -68,19 +72,72 @@ public final class ImageLoader {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inPreferredConfig = Bitmap.Config.ARGB_8888;
             return BitmapFactory.decodeStream(in, null, o);
-        } catch (Throwable t) {
+        } catch (Exception t) {
             return null;
         }
     }
 
-    private static Bitmap fetch(String url, int targetW, boolean alpha) {
+    private static String cacheKey(String url,int width,boolean alpha) {
+        return (Api.trustedSite(url)?String.valueOf(Api.user()):"public")+"|"+width+"|"+alpha+"|"+url;
+    }
+
+    static void prefetch(android.content.Context context,String rawUrl,int width) {
+        String url=Api.abs(rawUrl);
+        if (url==null) return;
+        String key=cacheKey(url,width,false);
+        pool.execute(() -> {
+            if (cache.get(key)!=null) return;
+            Bitmap bitmap=fetch(context,url,width,false);
+            if(bitmap!=null) cache.put(key,bitmap);
+        });
+    }
+
+    private static java.io.File cacheFile(android.content.Context context,String url,int width,boolean alpha) {
+        try {
+            java.io.File dir=new java.io.File(context.getCacheDir(),"tv-art-v1");
+            if(!dir.isDirectory()&&!dir.mkdirs()) return null;
+            byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(cacheKey(url,width,alpha).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder key=new StringBuilder();
+            for(byte b:digest) key.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+            return new java.io.File(dir,key.toString());
+        } catch (Exception error) { return null; }
+    }
+
+    private static synchronized void cacheBitmap(java.io.File file,Bitmap bitmap,boolean alpha) {
+        if(file==null) return;
+        android.util.AtomicFile target=new android.util.AtomicFile(file);
+        java.io.FileOutputStream out=null;
+        try {
+            out=target.startWrite();
+            if(bitmap.compress(alpha?Bitmap.CompressFormat.PNG:Bitmap.CompressFormat.JPEG,82,out)) target.finishWrite(out);
+            else target.failWrite(out);
+            java.io.File[] cacheFiles=file.getParentFile().listFiles(f -> f.isFile() && f.getName().matches("[a-f0-9]{64}"));
+            if(cacheFiles==null) return;
+            java.util.Arrays.sort(cacheFiles,(a,b) -> Long.compare(a.lastModified(),b.lastModified()));
+            long bytes=0;
+            for(java.io.File item:cacheFiles) bytes+=item.length();
+            for(java.io.File item:cacheFiles) {
+                if(bytes<=40L*1024*1024) break;
+                long length=item.length();
+                if(item.delete()) bytes-=length;
+            }
+        } catch (Exception error) { if(out!=null) target.failWrite(out); }
+    }
+
+    private static Bitmap fetch(android.content.Context context,String url, int targetW, boolean alpha) {
+        java.io.File cached=cacheFile(context,url,targetW,alpha);
+        if(cached!=null && cached.isFile() && System.currentTimeMillis()-cached.lastModified()<7L*86400000L) {
+            Bitmap hit=BitmapFactory.decodeFile(cached.getPath());
+            if(hit!=null) return hit;
+        }
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(10000);
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(8000);
             c.setReadTimeout(15000);
             c.setRequestProperty("User-Agent", Api.UA);
-            if (url.startsWith(Api.BASE) && Api.cookie() != null) c.setRequestProperty("Cookie", Api.cookie());
+            if (Api.trustedSite(url) && Api.cookie() != null) c.setRequestProperty("Cookie", Api.cookie());
             if (c.getResponseCode() != 200) return null;
             byte[] data;
             try (InputStream in = c.getInputStream(); ByteArrayOutputStream bo = new ByteArrayOutputStream()) {
@@ -96,13 +153,15 @@ public final class ImageLoader {
             o.inJustDecodeBounds = true;
             BitmapFactory.decodeByteArray(data, 0, data.length, o);
             int sample = 1;
-            while (o.outWidth / (sample * 2) >= targetW) sample *= 2;
+            while (o.outWidth / (sample * 2) >= targetW || o.outHeight / (sample * 2) >= targetW*2) sample *= 2;
             BitmapFactory.Options o2 = new BitmapFactory.Options();
             o2.inSampleSize = sample;
             // Logos de canal têm transparência (ARGB); pôsteres usam RGB_565 (metade da memória).
             o2.inPreferredConfig = alpha ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
-            return BitmapFactory.decodeByteArray(data, 0, data.length, o2);
-        } catch (Throwable t) {
+            Bitmap bitmap=BitmapFactory.decodeByteArray(data,0,data.length,o2);
+            if(bitmap!=null) cacheBitmap(cached,bitmap,alpha);
+            return bitmap;
+        } catch (Exception t) {
             return null;
         } finally {
             if (c != null) c.disconnect();

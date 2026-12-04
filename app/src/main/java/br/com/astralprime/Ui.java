@@ -39,7 +39,14 @@ public final class Ui {
     public static final Typeface BOLD = Typeface.create("sans-serif", Typeface.BOLD);
     public static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
-    public static int dp(Context c, float v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
+    private static float screenScale(Context c) {
+        android.content.res.Configuration bounds = c.getResources().getConfiguration();
+        if (bounds.screenWidthDp < bounds.screenHeightDp) return 1f;
+        float fit = Math.min(bounds.screenWidthDp / 960f, bounds.screenHeightDp / 540f);
+        return Math.max(.72f, Math.min(1.4f, fit));
+    }
+
+    public static int dp(Context c, float v) { return Math.round(v * c.getResources().getDisplayMetrics().density * screenScale(c)); }
 
     public static GradientDrawable round(int color, float radiusPx) {
         GradientDrawable g = new GradientDrawable();
@@ -165,7 +172,7 @@ public final class Ui {
     public static TextView text(Context c, String s, float sp, int color, Typeface tf) {
         TextView t = new TextView(c);
         t.setText(s);
-        t.setTextSize(sp);
+        t.setTextSize(Math.max(sp < 12 ? 9 : 11, sp * screenScale(c)));
         t.setTextColor(color);
         t.setTypeface(tf);
         t.setIncludeFontPadding(false);
