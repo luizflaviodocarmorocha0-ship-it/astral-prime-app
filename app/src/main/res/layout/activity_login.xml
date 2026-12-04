@@ -113,6 +113,7 @@
                     android:textStyle="bold"
                     android:letterSpacing="0.05"
                     android:focusable="true" />
+                <Button android:id="@+id/open_mobile" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="10dp" android:background="@drawable/chip_bg" android:textColor="@color/text" android:text="Abrir no celular por QR Code" />
 
                 <ProgressBar
                     android:id="@+id/progress"

@@ -1,15 +1,17 @@
-# Astral Prime para Android
+# Astral Prime para TV
 
-Aplicativo nativo para celular Android, Android TV, TV Box e Fire Stick. Usa a API do player da Astral Prime para login, catálogo e reprodução. Na TV, a navegação usa o controle remoto.
+App nativo para Android TV, Google TV, TV Box Android e Fire TV com Fire OS. Use as setas e o botão OK do controle para navegar pelo catálogo da Astral Prime.
 
-## Gerar o APK
+- Início, canais ao vivo, busca, filmes e séries, guia de programação, favoritos locais e retomada do último vídeo.
+- Na tela inicial de acesso, o QR Code abre o site no celular. Na tela **Minha conta**, o QR Code abre o plano selecionado no Assine.
+- [Releases e APKs](https://github.com/luizflaviodocarmorocha0-ship-it/astral-prime-app/releases).
 
-Com JDK 17 e Android SDK 34 instalados, configure o SDK pelo Android Studio ou pelo arquivo local `local.properties`. No Windows, execute:
+## Instalação de teste
 
-```powershell
-.\gradlew.bat assembleRelease lintRelease
-```
+Baixe `AstralPrime.apk` no release desejado. Abra no Android TV/TV Box ou informe o link do APK no Downloader de um Fire TV com Fire OS. A instalação manual depende da permissão para a fonte usada. Para atualizar uma versão existente, a assinatura deve corresponder.
 
-O APK fica em `app/build/outputs/apk/release/app-release.apk`. Essa variante é otimizada e assinada com a chave debug local para testes. Atualizar uma instalação existente exige uma assinatura compatível com a versão instalada.
+## Compilar
 
-Veja [ANDROID.md](ANDROID.md) para conhecer a arquitetura, a navegação e as limitações do aplicativo.
+Requer JDK 17 e Android SDK 34. Execute `./gradlew assembleRelease lintRelease` ou `.\gradlew.bat assembleRelease lintRelease` no Windows. O APK fica em `app/build/outputs/apk/release/app-release.apk`.
+
+A variante de distribuição direta usa a chave local de teste. Não serve como artefato de loja. Consulte [ANDROID.md](ANDROID.md) para detalhes.

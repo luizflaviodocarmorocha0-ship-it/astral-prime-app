@@ -63,10 +63,11 @@ public final class ImageLoader {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
+            c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(10000);
             c.setReadTimeout(15000);
             c.setRequestProperty("User-Agent", Api.UA);
-            if (url.startsWith(Api.BASE) && Api.cookie() != null) c.setRequestProperty("Cookie", Api.cookie());
+            if (Api.trustedSite(url) && Api.cookie() != null) c.setRequestProperty("Cookie", Api.cookie());
             if (c.getResponseCode() != 200) return null;
             byte[] data;
             try (InputStream in = c.getInputStream(); ByteArrayOutputStream bo = new ByteArrayOutputStream()) {

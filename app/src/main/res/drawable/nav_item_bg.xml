@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Item do menu lateral: foco do controle = roxo cheio; seção ativa = roxo escuro. -->
+<!-- Item do menu lateral: foco do controle = contorno dourado; seção ativa = roxo escuro. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
-        <shape><solid android:color="@color/accent" /><corners android:radius="10dp" /></shape>
+        <shape><solid android:color="@color/accent_dim" /><stroke android:width="2dp" android:color="#F3C56F" /><corners android:radius="10dp" /></shape>
     </item>
     <item android:state_activated="true">
         <shape><solid android:color="@color/accent_dim" /><corners android:radius="10dp" /></shape>

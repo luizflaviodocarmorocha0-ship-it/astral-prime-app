@@ -29,6 +29,7 @@
         <TextView android:id="@+id/nav_live" style="@style/NavItem" android:text="Canais" />
         <TextView android:id="@+id/nav_movie" style="@style/NavItem" android:text="Filmes" />
         <TextView android:id="@+id/nav_series" style="@style/NavItem" android:text="Séries" />
+        <TextView android:id="@+id/nav_account" style="@style/NavItem" android:text="Minha conta" />
         <TextView android:id="@+id/nav_search" style="@style/NavItem" android:text="Buscar" />
 
         <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />

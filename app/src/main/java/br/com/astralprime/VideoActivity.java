@@ -100,6 +100,7 @@ public class VideoActivity extends Activity {
             @Override public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_READY) { retries = 0; errorBox.setVisibility(View.GONE); }
                 if (state == Player.STATE_ENDED && !live) {
+                    PlaybackMemory.forget(VideoActivity.this,queue.get(idx));
                     if (idx + 1 < queue.size()) playIndex(idx + 1); else finish();
                 }
             }
@@ -128,13 +129,27 @@ public class VideoActivity extends Activity {
         if (hasFocus) immersive();
     }
 
+    private PlayQueue.Entry activeEntry;
+    private boolean searchingQuality;
+    private final java.util.Set<String> attemptedQuality = new java.util.HashSet<>();
+
     private void playIndex(int i) {
+        attemptedQuality.clear();
+        searchingQuality=false;
+        retries=0;
+        loadEntry(i,queue.get(i));
+    }
+
+    private void loadEntry(int i,PlayQueue.Entry e) {
         idx = i;
-        final PlayQueue.Entry e = queue.get(i);
+        activeEntry=e;
+        attemptedQuality.add(e.id);
         live = "live".equals(e.type);
         view.setUseController(!live);
         errorBox.setVisibility(View.GONE);
         showInfo(e);
+        routes.clear();
+        routeIdx=0;
         player.stop();
         final int t = ++token;
         new Thread(() -> {
@@ -151,7 +166,9 @@ public class VideoActivity extends Activity {
                     startRoute();
                 });
             } catch (Api.ApiException ex) {
-                ui.post(() -> { if (t == token && !isFinishing()) showError(ex.getMessage()); });
+                ui.post(() -> { if (t == token && !isFinishing()) {
+                    if(live&&ex.code!=401&&ex.code!=403)tryLowerQuality(ex.getMessage());else showError(ex.getMessage());
+                } });
             }
         }).start();
     }
@@ -159,7 +176,7 @@ public class VideoActivity extends Activity {
     private void startRoute() {
         String u = routes.get(routeIdx);
         Map<String, String> headers = new HashMap<>();
-        if (u.startsWith(Api.BASE) && Api.cookie() != null) {
+        if (Api.trustedSite(u) && Api.cookie() != null) {
             // O cookie de sessão só vai para o próprio site, nunca para a CDN de terceiros.
             headers.put("Cookie", Api.cookie());
             headers.put("Referer", Api.BASE + "/assistir");
@@ -168,7 +185,8 @@ public class VideoActivity extends Activity {
         MediaItem.Builder b = new MediaItem.Builder().setUri(u);
         if ("hls".equals(format)) b.setMimeType(MimeTypes.APPLICATION_M3U8);
         else if ("ts".equals(format)) b.setMimeType(MimeTypes.VIDEO_MP2T);
-        player.setMediaItem(b.build());
+        long resume=live?0:PlaybackMemory.position(this,queue.get(idx));
+        player.setMediaItem(b.build(),resume);
         player.prepare();
         player.setPlayWhenReady(true);
     }
@@ -184,10 +202,35 @@ public class VideoActivity extends Activity {
             // Pede a URL de novo (renova a sessão se expirou) antes de desistir.
             retries++;
             final int t = token;
-            ui.postDelayed(() -> { if (t == token && !isFinishing()) playIndex(idx); }, 1200);
+            ui.postDelayed(() -> { if (t == token && !isFinishing()) loadEntry(idx,activeEntry); }, 1200);
             return;
         }
-        showError("Não foi possível reproduzir este conteúdo agora.");
+        if(live)tryLowerQuality("Não foi possível reproduzir este canal agora.");
+        else showError("Não foi possível reproduzir este conteúdo agora.");
+    }
+
+    private void tryLowerQuality(String error){
+        if(searchingQuality)return;
+        searchingQuality=true;
+        final int pending=token;
+        final PlayQueue.Entry active=activeEntry;
+        new Thread(()->{
+            java.util.List<Item> options;
+            try{options=QualityVariants.lower(active.id,active.title,Api.items("live"));}
+            catch(Api.ApiException ignored){options=java.util.Collections.emptyList();}
+            final java.util.List<Item> candidates=options;
+            ui.post(()->{
+                if(pending!=token||isFinishing())return;
+                searchingQuality=false;
+                for(Item item:candidates)if(!attemptedQuality.contains(item.id)){
+                    retries=0;
+                    loadEntry(idx,new PlayQueue.Entry("live",item.id,item.ext,item.name,null));
+                    infoSub.setText("Tentando outra qualidade disponível");
+                    return;
+                }
+                showError(error);
+            });
+        }).start();
     }
 
     private void showError(String msg) {
@@ -234,7 +277,7 @@ public class VideoActivity extends Activity {
                     case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_RIGHT:
                         showInfo(queue.get(idx)); return true;
                     default:
-                        if (ok) { showInfo(queue.get(idx)); return true; }
+                        if (ok) { if(ev.getRepeatCount()==0) ChannelGuide.show(this,activeEntry.id,activeEntry.title); return true; }
                 }
             } else if (!view.isControllerFullyVisible()) {
                 switch (k) {
@@ -266,7 +309,11 @@ public class VideoActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        if (player != null) player.setPlayWhenReady(false);
+        if (player != null) {
+            if(!live&&queue!=null&&!queue.isEmpty()&&player.getPlaybackState()!=Player.STATE_ENDED)
+                PlaybackMemory.save(this,queue.get(idx),player.getCurrentPosition(),player.getDuration());
+            player.setPlayWhenReady(false);
+        }
     }
 
     @Override

@@ -16,7 +16,7 @@ import android.widget.TextView;
 public class LoginActivity extends Activity {
 
     private EditText userField, passField;
-    private Button loginButton;
+    private Button loginButton, mobileButton;
     private ProgressBar progress;
     private TextView errorText;
 
@@ -29,6 +29,8 @@ public class LoginActivity extends Activity {
         userField = findViewById(R.id.field_user);
         passField = findViewById(R.id.field_pass);
         loginButton = findViewById(R.id.btn_login);
+        mobileButton = findViewById(R.id.open_mobile);
+        mobileButton.setOnClickListener(v -> TvQr.show(this, "Abra a Astral Prime no celular", Api.BASE, "Crie um teste ou abra seu acesso no celular. Depois, informe o usuário e a senha nesta TV."));
         progress = findViewById(R.id.progress);
         errorText = findViewById(R.id.error_text);
 
@@ -49,8 +51,11 @@ public class LoginActivity extends Activity {
         SharedPreferences p = getSharedPreferences(Api.PREFS, MODE_PRIVATE);
         String savedUser = p.getString(Api.K_USER, "");
         String savedPass = p.getString(Api.K_PASS, "");
+        p.edit().remove(Api.K_PASS).apply();
         if (!savedUser.isEmpty()) userField.setText(savedUser);
-        if (!savedUser.isEmpty() && !savedPass.isEmpty()) {
+        if (Api.hasSavedLogin()) {
+            attempt(savedUser, null, true);
+        } else if (!savedUser.isEmpty() && !savedPass.isEmpty()) {
             attempt(savedUser, savedPass, true);
         } else {
             userField.requestFocus();
@@ -58,7 +63,7 @@ public class LoginActivity extends Activity {
     }
 
     private void attempt(String user, String pass, boolean silent) {
-        if (TextUtils.isEmpty(user) || TextUtils.isEmpty(pass)) {
+        if (pass != null && (TextUtils.isEmpty(user) || TextUtils.isEmpty(pass))) {
             showError("Informe usuário e senha do seu acesso.");
             return;
         }
@@ -68,7 +73,7 @@ public class LoginActivity extends Activity {
             String err = null;
             int code = 0;
             try {
-                Api.login(user, pass);
+                if (pass == null) Api.resume(); else Api.login(user, pass);
             } catch (Api.ApiException e) {
                 err = e.getMessage();
                 code = e.code;
@@ -76,8 +81,9 @@ public class LoginActivity extends Activity {
             final String fErr = err;
             final int fCode = code;
             runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 if (fErr == null) {
-                    startActivity(new Intent(this, HomeActivity.class));
+                    startActivity(new Intent(this, StartActivity.class));
                     overridePendingTransition(0, 0);
                     finish();
                     return;
@@ -94,6 +100,7 @@ public class LoginActivity extends Activity {
     private void setBusy(boolean busy) {
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
         loginButton.setEnabled(!busy);
+        mobileButton.setEnabled(!busy);
         userField.setEnabled(!busy);
         passField.setEnabled(!busy);
         loginButton.setText(busy ? "Entrando..." : "ENTRAR");

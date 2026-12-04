@@ -129,7 +129,9 @@ public class DetailActivity extends Activity {
         String rating = s(info, "rating");
         if (!rating.isEmpty() && !"0".equals(rating)) m.add("★ " + rating);
         meta.setText(join(m));
-        plot.setText(s(info, "plot", "description"));
+        String summary=s(info, "plot", "description");
+        String cast=s(info,"cast");
+        plot.setText(cast.isEmpty()?summary:summary+"\n\nCom "+cast);
 
         float d = getResources().getDisplayMetrics().density;
         String bd = null;
@@ -193,6 +195,10 @@ public class DetailActivity extends Activity {
         JSONArray eps = episodesBySeason.optJSONArray(seasonKeys.get(idx));
         List<JSONObject> list = new ArrayList<>();
         if (eps != null) for (int i = 0; i < eps.length(); i++) { JSONObject e = eps.optJSONObject(i); if (e != null) list.add(e); }
+        java.util.Set<Integer> numbers=new java.util.HashSet<>();
+        boolean ordered=true;
+        for(JSONObject episode:list){int number=episode.optInt("episode_num",-1);if(number<0||!numbers.add(number)){ordered=false;break;}}
+        if(ordered)Collections.sort(list,(first,second)->Integer.compare(first.optInt("episode_num"),second.optInt("episode_num")));
         epAdapter.items = list;
         epAdapter.notifyDataSetChanged();
         episodes.resetFocusMemory();
@@ -205,7 +211,7 @@ public class DetailActivity extends Activity {
         for (JSONObject e : epAdapter.items) {
             String eid = e.optString("id");
             String num = e.optString("episode_num", "");
-            String et = s(e, "title");
+            String et = episodeTitle(e);
             String sub = ("0".equals(season) ? "Especial" : "T" + season) + (num.isEmpty() ? "" : " · E" + num);
             q.add(new PlayQueue.Entry("series", eid, s(e, "container_extension").isEmpty() ? "mp4" : s(e, "container_extension"),
                     et.isEmpty() ? name : et, name + " · " + sub));
@@ -220,16 +226,25 @@ public class DetailActivity extends Activity {
         return sb.toString();
     }
 
+    private static String episodeTitle(JSONObject episode){
+        String title=s(episode,"title","name");
+        String nested=s(episode.optJSONObject("info"),"title","name");
+        return (title.isEmpty()||title.matches("(?i)epis[oó]dio\\s*\\d*"))&&!nested.isEmpty()?nested:title;
+    }
+
     class EpAdapter extends RecyclerView.Adapter<EpAdapter.VH> {
         List<JSONObject> items = new ArrayList<>();
 
         class VH extends RecyclerView.ViewHolder {
-            final TextView num, name, dur;
+            final TextView num, name, dur, synopsis;
+            final ImageView artwork;
             VH(View v) {
                 super(v);
                 num = v.findViewById(R.id.num);
                 name = v.findViewById(R.id.name);
                 dur = v.findViewById(R.id.dur);
+                synopsis = v.findViewById(R.id.episode_synopsis);
+                artwork = v.findViewById(R.id.episode_art);
                 v.setOnClickListener(view -> {
                     int p = getBindingAdapterPosition();
                     if (p != RecyclerView.NO_POSITION) playEpisode(p);
@@ -247,9 +262,21 @@ public class DetailActivity extends Activity {
             JSONObject e = items.get(position);
             String n = e.optString("episode_num", "");
             h.num.setText(n.isEmpty() ? String.valueOf(position + 1) : n);
-            String t = s(e, "title");
+            String t = episodeTitle(e);
             h.name.setText(t.isEmpty() ? "Episódio " + (position + 1) : t);
-            h.dur.setText(s(e.optJSONObject("info"), "duration"));
+            JSONObject info=e.optJSONObject("info");
+            String duration=s(info,"duration");
+            if(duration.isEmpty()&&info!=null&&info.optInt("duration_secs")>0)duration=Math.round(info.optInt("duration_secs")/60f)+" min";
+            h.dur.setText(duration);
+            String image=s(info,"still_path","movie_image","thumbnail","thumbnail_url","image","cover");
+            if(image.isEmpty())image=s(e,"still_path","movie_image","thumbnail","thumbnail_url","image","cover");
+            LinearLayout.LayoutParams size=(LinearLayout.LayoutParams)h.artwork.getLayoutParams();
+            size.width=TvQr.dp(DetailActivity.this,112);
+            ImageLoader.load(h.artwork,image,size.width,R.drawable.placeholder_poster);
+            String summary=s(info,"plot","overview","description","synopsis");
+            if(summary.isEmpty())summary=s(e,"plot","overview","description","synopsis");
+            h.synopsis.setText(summary);
+            h.synopsis.setVisibility(summary.isEmpty()?View.GONE:View.VISIBLE);
         }
 
         @Override public int getItemCount() { return items.size(); }

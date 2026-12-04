@@ -37,7 +37,7 @@ public final class Api {
     static final String K_PASS = "senha";
 
     private static volatile String cookie;     // "vla_session=..."
-    private static String user, pass;
+    private static String user, recovery;
     private static Context app;
 
     // Cache em memória do catálogo (por tipo) para a navegação ficar instantânea.
@@ -56,16 +56,31 @@ public final class Api {
         if (user == null) {
             SharedPreferences p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             user = p.getString(K_USER, null);
-            pass = p.getString(K_PASS, null);
+            recovery = SessionVault.read(app);
         }
     }
 
     public static String cookie() { return cookie; }
     public static String user() { return user; }
-    public static boolean hasSavedLogin() { return user != null && pass != null && !user.isEmpty() && !pass.isEmpty(); }
+    public static boolean hasSavedLogin() { return recovery != null && !recovery.isEmpty(); }
 
     public static void logout() {
-        cookie = null; user = null; pass = null;
+        String revoked = recovery != null ? recovery + (cookie==null?"":"; "+cookie) : cookie;
+        cookie = null; user = null; recovery = null;
+        if(revoked!=null)new Thread(()->{
+            HttpURLConnection connection=null;
+            try{
+                connection=(HttpURLConnection)new URL(BASE+"/api/logout").openConnection();
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(8000);
+                connection.setReadTimeout(8000);
+                connection.setRequestMethod("POST");
+                connection.setRequestProperty("Origin",BASE);
+                connection.setRequestProperty("Cookie",revoked);
+                connection.getResponseCode();
+            }catch(IOException ignored){}
+            finally{if(connection!=null)connection.disconnect();}
+        }).start();
         itemsCache.clear(); catsCache.clear();
         if (app != null) app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply();
     }
@@ -82,6 +97,7 @@ public final class Api {
             byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
             c = (HttpURLConnection) new URL(BASE + "/api/login").openConnection();
             c.setRequestMethod("POST");
+            c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(15000);
             c.setReadTimeout(25000);
             c.setDoOutput(true);
@@ -103,10 +119,13 @@ public final class Api {
             } catch (Exception ignore) { }
             if (code == 200 && ok && session != null) {
                 cookie = session;
-                user = u; pass = p;
+                user = u;
+                recovery = null;
+                if(app!=null)SessionVault.clear(app);
+                refreshRecovery(c.getHeaderFields());
                 if (app != null) {
                     app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                            .putString(K_USER, u).putString(K_PASS, p).apply();
+                            .putString(K_USER, u).remove(K_PASS).apply();
                 }
                 return;
             }
@@ -121,10 +140,41 @@ public final class Api {
         }
     }
 
-    /** Re-login silencioso com as credenciais salvas. */
-    private static void relogin() throws ApiException {
+    public static synchronized void resume() throws ApiException {
+        if (cookie != null) return;
         if (!hasSavedLogin()) throw new ApiException(401, "Entre novamente para continuar.");
-        login(user, pass);
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(BASE + "/api/me").openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(12000);
+            connection.setReadTimeout(15000);
+            connection.setRequestProperty("Cookie", recovery);
+            connection.setRequestProperty("User-Agent", UA);
+            int code = connection.getResponseCode();
+            if (code != 200) throw new ApiException(code, "Não foi possível recuperar a sessão. Confira seu acesso.");
+            String session = extractSession(connection.getHeaderFields());
+            if (session == null) throw new ApiException(401, "Entre novamente para continuar.");
+            cookie = session;
+            refreshRecovery(connection.getHeaderFields());
+        } catch (ApiException error) { throw error; }
+        catch (IOException error) { throw new ApiException(0, "Sem conexão para recuperar seu acesso."); }
+        finally { if (connection != null) connection.disconnect(); }
+    }
+
+    private static void refreshRecovery(Map<String, List<String>> headers) {
+        List<String> saved = new ArrayList<>();
+        for (Map.Entry<String, List<String>> header : headers.entrySet()) {
+            if (!"set-cookie".equalsIgnoreCase(header.getKey())) continue;
+            for (String value : header.getValue()) {
+                String first = value.split(";", 2)[0].trim();
+                if (first.matches("ap_account=[a-f0-9]{48}|ap_account_recovery=[A-Za-z0-9_-]{40,3000}")) saved.add(first);
+            }
+        }
+        if (!saved.isEmpty()) {
+            recovery = android.text.TextUtils.join("; ", saved);
+            if (app != null) SessionVault.save(app, recovery);
+        }
     }
 
     private static String extractSession(Map<String, List<String>> headers) {
@@ -145,11 +195,12 @@ public final class Api {
     interface BodyParser<T> { T parse(InputStream in) throws IOException; }
 
     private static <T> T get(String path, BodyParser<T> parser) throws ApiException {
-        if (cookie == null) relogin();
+        if (cookie == null) resume();
         for (int attempt = 0; attempt < 2; attempt++) {
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(BASE + path).openConnection();
+                c.setInstanceFollowRedirects(false);
                 c.setConnectTimeout(15000);
                 c.setReadTimeout(60000);
                 c.setRequestProperty("Accept", "application/json");
@@ -161,7 +212,7 @@ public final class Api {
                 if (code == 401 && attempt == 0) {
                     c.disconnect(); c = null;
                     cookie = null;
-                    relogin();
+                    resume();
                     continue;
                 }
                 if (code != 200) {
@@ -277,6 +328,12 @@ public final class Api {
         });
     }
 
+    public static JSONObject profile(boolean refresh) throws ApiException {
+        return get(refresh ? "/api/me?refresh=1" : "/api/me", in -> {
+            try { return new JSONObject(readAll(in)); } catch (Exception error) { throw new IOException(error); }
+        });
+    }
+
     public static class Play {
         public String url, fallback, format;
     }
@@ -288,7 +345,7 @@ public final class Api {
             try { return new JSONObject(readAll(in)); } catch (Exception e) { return new JSONObject(); }
         });
         Play p = new Play();
-        p.url = j.optString("url", null);
+        p.url = abs(j.optString("url", null));
         String fb = j.optString("fallback", null);
         p.fallback = fb != null && fb.startsWith("/") ? BASE + fb : fb;
         p.format = j.optString("format", "video");
@@ -301,6 +358,14 @@ public final class Api {
         if (u == null || u.isEmpty()) return null;
         if (u.startsWith("/")) return BASE + u;
         return u;
+    }
+
+    static boolean trustedSite(String text) {
+        try{
+            URL url=new URL(text);
+            return "https".equalsIgnoreCase(url.getProtocol())&&"astralprime.com.br".equalsIgnoreCase(url.getHost())
+                    &&url.getUserInfo()==null&&(url.getPort()<0||url.getPort()==443);
+        } catch(Exception ignored){return false;}
     }
 
     static String readAll(InputStream in) {

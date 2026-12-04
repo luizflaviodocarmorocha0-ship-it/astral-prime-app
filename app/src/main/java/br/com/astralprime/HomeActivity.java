@@ -64,6 +64,7 @@ public class HomeActivity extends Activity {
     private final List<CatRow> rows = new ArrayList<>();
     private String shownCat = null;
     private boolean searching = false;
+    private static final String FAVORITES="__favorites";
     private long lastBack = 0;
     private Runnable pendingCat, pendingSearch;
 
@@ -103,6 +104,7 @@ public class HomeActivity extends Activity {
         navSearch.setOnClickListener(v -> startSearch());
         navLogout.setOnClickListener(v -> confirmLogout());
         retry.setOnClickListener(v -> openSection(section, true));
+        findViewById(R.id.nav_account).setOnClickListener(v -> startActivity(new Intent(this,AccountActivity.class)));
 
         catList.setLayoutManager(new LinearLayoutManager(this));
         catList.setAdapter(catAdapter);
@@ -134,8 +136,10 @@ public class HomeActivity extends Activity {
             return false;
         });
 
-        openSection("live", false);
-        navItems[0].requestFocus();
+        String requested=getIntent().getStringExtra("section");
+        int selected=indexOf(requested);
+        openSection(SECTIONS[selected], false);
+        navItems[selected].requestFocus();
     }
 
     private void updateSpan() {
@@ -181,19 +185,22 @@ public class HomeActivity extends Activity {
                     l.add(it);
                 }
                 List<CatRow> r = new ArrayList<>();
-                List<CatRow> adult = new ArrayList<>();
+
                 List<Item> all = new ArrayList<>();
                 java.util.Set<String> adultIds = new java.util.HashSet<>();
                 for (Category c : cats) {
                     List<Item> l = g.get(c.id);
                     if (l == null || l.isEmpty()) continue;
-                    if (c.adult) { adult.add(new CatRow(c.id, c.name, l.size())); adultIds.add(c.id); }
+                    if (c.adult) { adultIds.add(c.id); }
                     else r.add(new CatRow(c.id, c.name, l.size()));
                 }
                 for (Item it : items) if (!adultIds.contains(it.categoryId)) all.add(it);
                 g.put(Category.ALL, all);
                 if (!"live".equals(s)) r.add(0, new CatRow(Category.ALL, "Todos", all.size()));
-                r.addAll(adult); // categorias adultas por último
+                List<Item> favorites=new ArrayList<>();
+                for(Item item:all)if(PlaybackMemory.isFavorite(this,item.type,item.id))favorites.add(item);
+                g.put(FAVORITES,favorites);
+                if(!favorites.isEmpty())r.add(0,new CatRow(FAVORITES,"Minha lista",favorites.size()));
                 ui.post(() -> {
                     if (token != loadToken || isFinishing()) return;
                     progress.setVisibility(View.GONE);
@@ -311,6 +318,21 @@ public class HomeActivity extends Activity {
             i.putExtra("ext", it.ext);
             startActivity(i);
         }
+    }
+
+    private boolean itemActions(int pos) {
+        if(pos<0||pos>=gridAdapter.items.size())return false;
+        Item item=gridAdapter.items.get(pos);
+        String favorite=PlaybackMemory.isFavorite(this,item.type,item.id)?"Remover da Minha lista":"Salvar na Minha lista";
+        String[] options="live".equals(item.type)?new String[]{favorite,"Guia de programação"}:new String[]{favorite};
+        new AlertDialog.Builder(this).setTitle(item.name).setItems(options,(dialog,which)->{
+            if(which==0){
+                boolean saved=PlaybackMemory.toggle(this,item.type,item.id);
+                Toast.makeText(this,saved?"Salvo na Minha lista":"Removido da Minha lista",Toast.LENGTH_SHORT).show();
+                openSection(section,true);
+            }else ChannelGuide.show(this,item.id,item.name);
+        }).show();
+        return true;
     }
 
     // ---------- Sessão ----------
@@ -471,6 +493,7 @@ public class HomeActivity extends Activity {
                     int p = getBindingAdapterPosition();
                     if (p != RecyclerView.NO_POSITION) openItem(p);
                 });
+                itemView.setOnLongClickListener(view -> itemActions(getBindingAdapterPosition()));
             }
         }
 
