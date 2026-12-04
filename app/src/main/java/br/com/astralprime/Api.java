@@ -77,6 +77,7 @@ public final class Api {
         Channels.invalidate();
         String revoked = recovery != null ? recovery + (cookie==null?"":"; "+cookie) : cookie;
         cookie = null; user = null; recovery = null;
+        Store.setAdultUnlocked(false);
         if(revoked!=null)new Thread(()->{
             HttpURLConnection connection=null;
             try{
@@ -131,6 +132,7 @@ public final class Api {
             if (code == 200 && ok && session != null) {
                 cookie = session;
                 user = u;
+                Store.setAdultUnlocked(false);
                 recovery = null;
                 if(app!=null)SessionVault.clear(app);
                 refreshRecovery(c.getHeaderFields());
@@ -441,6 +443,7 @@ public final class Api {
                     recovery = null;
                     if (app != null) SessionVault.clear(app);
                     user = username;
+                    Store.setAdultUnlocked(false);
                     cookie = session;
                     refreshRecovery(connection.getHeaderFields());
                     if (app != null) app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(K_USER, user).remove(K_PASS).apply();

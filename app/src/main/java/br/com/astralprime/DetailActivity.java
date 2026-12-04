@@ -109,7 +109,7 @@ public class DetailActivity extends Activity {
         plot = Ui.text(this, "", 15, 0xFFDAD6F3, Ui.MEDIUM);
         plot.setMaxLines(series ? 2 : 4);
         plot.setEllipsize(TextUtils.TruncateAt.END);
-        plot.setLineSpacing(Ui.dp(this, 4), 1f);
+        plot.setLineSpacing(Ui.dp(this, 3), 1.12f);
         col.addView(plot, Ui.lp(Math.min(Ui.dp(this, 600), getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 96)), Ui.WRAP));
         Ui.margins(plot, 0, Ui.dp(this, 14), 0, 0);
         cast = Ui.text(this, "", 13, Ui.MUTED, Ui.MEDIUM);
@@ -240,7 +240,9 @@ public class DetailActivity extends Activity {
         String age = Hero.s(info, "age", "mpaa_rating", "certification");
         if (!age.isEmpty() && age.length() <= 5) badges.addView(Ui.badge(this, age, false));
         if ("series".equals(type) && !genre.isEmpty()) badges.addView(Ui.badge(this, genre, false));
-        plot.setText(Hero.s(info, "plot", "description"));
+        String synopsis = Hero.s(info, "plot", "overview", "description", "synopsis");
+        plot.setText(synopsis);
+        plot.setVisibility(synopsis.isEmpty() ? View.GONE : View.VISIBLE);
         String actors = Hero.s(info, "cast", "actors");
         cast.setText(actors.isEmpty() ? "" : "Com " + actors);
         cast.setVisibility(actors.isEmpty() ? View.GONE : View.VISIBLE);

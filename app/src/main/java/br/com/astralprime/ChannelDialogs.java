@@ -4,13 +4,10 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.graphics.drawable.ColorDrawable;
-import android.text.InputFilter;
-import android.text.InputType;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.Window;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -327,21 +324,7 @@ public final class ChannelDialogs {
     }
 
     public static void pin(Activity a, Runnable ok) {
-        if (Store.adultUnlocked()) { ok.run(); return; }
-        EditText pin = new EditText(a);
-        pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
-        pin.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
-        pin.setHint("PIN");
-        new AlertDialog.Builder(a, android.R.style.Theme_Material_Dialog_Alert)
-                .setTitle("Conteúdo adulto")
-                .setMessage("Digite o PIN de 4 dígitos. O desbloqueio vale até fechar o aplicativo.")
-                .setView(pin)
-                .setPositiveButton("Entrar", (dlg, w) -> {
-                    if ("0000".equals(pin.getText().toString())) { Store.setAdultUnlocked(true); ok.run(); }
-                    else android.widget.Toast.makeText(a, "PIN incorreto", android.widget.Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("Cancelar", null)
-                .show();
+        ParentalPin.unlock(a, ok);
     }
 
     /** Linha que quebra os chips quando não cabem (regiões). */
