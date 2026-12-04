@@ -113,6 +113,10 @@ public class AccountScreen implements Screen {
         who.addView(hello);
         who.addView(userLine);
         Ui.margins(userLine, 0, Ui.dp(a, 4), 0, 0);
+        TextView access = Ui.button(a, "Senha •••••••• · Mostrar", false);
+        access.setOnClickListener(v -> showAccess());
+        who.addView(access, Ui.lp(Ui.WRAP, Ui.WRAP));
+        Ui.margins(access, 0, Ui.dp(a, 8), 0, 0);
         LinearLayout.LayoutParams wp = Ui.lp(0, Ui.WRAP, 1f);
         wp.leftMargin = Ui.dp(a, 16);
         head.addView(who, wp);
@@ -261,15 +265,16 @@ public class AccountScreen implements Screen {
 
     private void buildTiles() {
         tiles.removeAllViews();
-        LinearLayout r1 = Ui.row(a), r2 = Ui.row(a);
+        LinearLayout r1 = Ui.row(a), r2 = Ui.row(a), r3 = Ui.row(a);
         tiles.addView(r1, Ui.lp(Ui.MATCH, Ui.WRAP));
         tiles.addView(r2, Ui.lp(Ui.MATCH, Ui.WRAP));
-        tile(r1, "🔑", "Dados de acesso", "Usuário e senha", v -> showAccess());
-        tileParental = tile(r1, "🛡️", "Controle parental", "", v -> toggleAdult());
+        tiles.addView(r3, Ui.lp(Ui.MATCH, Ui.WRAP));
         tileQuality = tile(r1, "📶", "Qualidade de vídeo", "", v -> chooseQuality());
-        tileAudio = tile(r2, "🎧", "Áudio e legendas", "", v -> chooseAudio());
+        tileAudio = tile(r1, "🎧", "Áudio e legendas", "", v -> chooseAudio());
+        tileParental = tile(r2, "🛡️", "Controle parental", "", v -> toggleAdult());
         tileHistory = tile(r2, "🕘", "Histórico", "", v -> showHistory());
-        tile(r2, "💬", "Suporte", "WhatsApp por QR Code", v -> showSupport());
+        tile(r3, "🔑", "Dados de acesso", "Usuário e senha", v -> showAccess());
+        tile(r3, "💬", "Suporte", "WhatsApp por QR Code", v -> showSupport());
         updateTiles();
     }
 
@@ -319,9 +324,14 @@ public class AccountScreen implements Screen {
         String user = Api.user() == null ? "—" : Api.user();
         new Thread(() -> {
             String pass="";
-            try { pass=Api.devicePassword(); } catch (Api.ApiException ignored) { }
+            try {
+                pass = Api.devicePassword();
+            } catch (Api.ApiException ignored) {
+                try { pass = Hero.s(Api.me(false).optJSONObject("credenciais"), "senha"); }
+                catch (Api.ApiException unavailable) { }
+            }
             final String password=pass;
-            a.runOnUiThread(() -> { if (!a.isFinishing()) showCredentials(user,password); });
+            a.runOnUiThread(() -> { if (!a.isFinishing() && user.equals(Api.user())) showCredentials(user,password); });
         },"astral-access").start();
     }
 
@@ -343,6 +353,7 @@ public class AccountScreen implements Screen {
                 .setPositiveButton("Fechar", null)
                 .setNeutralButton("Mostrar senha", null)
                 .create();
+        d.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
             boolean showing = !mask(pass).equals(pv.getText().toString());
             pv.setText(showing ? mask(pass) : pass == null ? "—" : pass);

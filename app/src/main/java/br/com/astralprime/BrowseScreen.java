@@ -151,9 +151,32 @@ public class BrowseScreen implements Screen {
             if (!fav.isEmpty()) list.add(new Rows.Row("Minha lista", fav, false));
         }
         LinkedHashMap<String, List<Item>> r = Catalog.rows(section, p, Store.adultUnlocked());
+        List<Item> releases = new ArrayList<>();
+        List<Item> more = new ArrayList<>();
+        java.util.Set<String> adultCategories = new java.util.HashSet<>();
+        for (Category category : section.adult) adultCategories.add(category.name);
         for (Map.Entry<String, List<Item>> e : r.entrySet()) {
+            if (e.getValue().size() == 1 && !adultCategories.contains(e.getKey())) {
+                (Ui.norm(e.getKey()).contains("lancament") ? releases : more).addAll(e.getValue());
+                continue;
+            }
             String logo = Logos.platform(Catalog.platformOf(e.getKey()));
             list.add(new Rows.Row(logo != null ? stripPlatform(Hero.clean(e.getKey())) : Hero.clean(e.getKey()), e.getValue(), false).logo(logo));
+        }
+        if (!releases.isEmpty()) {
+            int i = 0;
+            while (i < list.size() && !Ui.norm(list.get(i).title).contains("lancament")) i++;
+            if (i < list.size()) {
+                Rows.Row existing = list.remove(i);
+                releases.addAll(existing.items);
+            }
+            list.add(i, new Rows.Row("Lançamentos", releases, false));
+        }
+        if (!more.isEmpty()) {
+            if (more.size() == 1 && !list.isEmpty()) {
+                Item item = more.get(0);
+                list.add(new Rows.Row("Mais títulos", Catalog.withCompanions(more, section.all, item), false));
+            } else list.add(new Rows.Row("Mais títulos", more, false));
         }
         rows.setRows(list);
         if (focusNewRows) { focusNewRows=false; rows.focusFirst(); }
@@ -207,18 +230,26 @@ public class BrowseScreen implements Screen {
         List<Rows.Row> list = new ArrayList<>();
         List<Item> top = Catalog.top(section, p, 10);
         List<Item> fresh = Catalog.recent(all, 30);
-        Rows.Row topRow = top.size() >= 3 ? new Rows.Row(t.top(kind.toLowerCase(java.util.Locale.ROOT)), top, false).ranked() : null;
-        Rows.Row newRow = fresh.size() >= 4 ? new Rows.Row(t.newLabel, fresh, false) : null;
-        // Netflix abre com "Novidades"; as demais com o Top 10.
+        Rows.Row topRow = top.size() >= 2 ? new Rows.Row((top.size() == 10 ? "Top 10" : "Em destaque")
+                + " · Seleção Astral", top, false).ranked() : null;
+        Rows.Row newRow = fresh.isEmpty() ? null : new Rows.Row(t.newLabel, fresh, false);
         if ("Netflix".equals(p.label)) { if (newRow != null) list.add(newRow); if (topRow != null) list.add(topRow); }
         else { if (topRow != null) list.add(topRow); if (newRow != null) list.add(newRow); }
+        List<Item> sparse = new ArrayList<>();
         for (Category c : section.categories) {
             if (!p.matches(c.name)) continue;
             String name = stripPlatform(Hero.clean(c.name));
             if ("Destaques".equals(name)) name = series ? "Séries em destaque" : "Filmes em destaque";
-            list.add(new Rows.Row(name, preview(section.items(c.id)), false));
+            List<Item> items = section.items(c.id);
+            if (items.size() == 1) sparse.addAll(items);
+            else list.add(new Rows.Row(name, preview(items), false));
         }
-        for(Map.Entry<String,List<Item>> e:Catalog.byGenre(all,kind,5).entrySet())
+        if (!sparse.isEmpty()) list.add(new Rows.Row("Mais títulos", preview(Catalog.withCompanions(sparse, all, sparse.get(0))), false));
+        if ("Crunchyroll".equals(p.label)) {
+            List<Item> anime = Catalog.anime(section, p);
+            if (!anime.isEmpty()) list.add(new Rows.Row("Animes no catálogo Astral", preview(anime), false));
+        }
+        for(Map.Entry<String,List<Item>> e:Catalog.byGenre(all,kind,2).entrySet())
             list.add(new Rows.Row(e.getKey(),preview(e.getValue()),false));
         return list;
     }

@@ -14,6 +14,8 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Busca em canais, filmes e séries, com resultados em prateleiras. */
 public class SearchScreen implements Screen {
@@ -25,7 +27,8 @@ public class SearchScreen implements Screen {
     private final TextView status;
     private final Rows rows;
     private Runnable pending;
-    private int token;
+    private volatile int token;
+    private final ExecutorService search = Executors.newSingleThreadExecutor();
 
     public SearchScreen(HomeActivity a) {
         this.a = a;
@@ -41,10 +44,10 @@ public class SearchScreen implements Screen {
         field.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         field.setBackgroundResource(R.drawable.input_bg);
         field.setPadding(Ui.dp(a, 16), 0, Ui.dp(a, 16), 0);
-        LinearLayout.LayoutParams fp = Ui.lp(Ui.dp(a, 560), Ui.dp(a, 50));
+        LinearLayout.LayoutParams fp = Ui.lp(Ui.MATCH, Ui.dp(a, 50));
         fp.topMargin = Ui.dp(a, 14);
         root.addView(field, fp);
-        status = Ui.text(a, "Digite pelo menos 2 letras.", 14, Ui.MUTED, Ui.MEDIUM);
+        status = Ui.text(a, "Digite para buscar.", 14, Ui.MUTED, Ui.MEDIUM);
         LinearLayout.LayoutParams sp = Ui.lp(Ui.WRAP, Ui.WRAP);
         sp.topMargin = Ui.dp(a, 12);
         root.addView(status, sp);
@@ -61,44 +64,50 @@ public class SearchScreen implements Screen {
             @Override public void onTextChanged(CharSequence s, int x, int y, int z) { }
             @Override public void afterTextChanged(Editable e) {
                 if (pending != null) ui.removeCallbacks(pending);
-                pending = () -> run(e.toString());
-                ui.postDelayed(pending, 450);
+                final String query = e.toString();
+                final int revision = ++token;
+                pending = () -> run(query, revision, false);
+                if (query.trim().isEmpty()) pending.run();
+                else ui.postDelayed(pending, 90);
             }
         });
         field.setOnEditorActionListener((v, id, ev) -> {
             hideKeyboard();
-            run(field.getText().toString());
-            ui.postDelayed(rows::focusFirst, 300);
+            if (pending != null) ui.removeCallbacks(pending);
+            run(field.getText().toString(), ++token, true);
             return true;
         });
     }
 
-    private void run(String q) {
+    private void run(String q, int revision, boolean focus) {
         final String needle = Ui.norm(q.trim());
-        if (needle.length() < 2) { rows.setRows(new ArrayList<>()); status.setText("Digite pelo menos 2 letras."); return; }
-        status.setText("Buscando…");
-        final int t = ++token;
-        new Thread(() -> {
+        if (needle.isEmpty()) { rows.setRows(new ArrayList<>()); status.setText("Digite para buscar."); return; }
+        search.execute(() -> {
+            if (revision != token) return;
             List<Rows.Row> out = new ArrayList<>();
             String error = null;
             String[][] types = {{"live", "Canais"}, {"movie", "Filmes"}, {"series", "Séries"}};
             for (String[] ty : types) {
+                if (revision != token) return;
                 try {
                     Catalog.Section s = Catalog.load(ty[0]);
+                    if (revision != token) return;
                     List<Item> hits = new ArrayList<>();
-                    for (Item it : s.all) {
-                        if (Ui.norm(it.name).contains(needle)) { hits.add(it); if (hits.size() >= 80) break; }
+                    List<String> names = s.searchNames();
+                    for (int i = 0; i < names.size() && hits.size() < 40; i++) {
+                        if (names.get(i).contains(needle)) hits.add(s.all.get(i));
                     }
-                    if (!hits.isEmpty()) out.add(new Rows.Row(ty[1] + " (" + hits.size() + (hits.size() >= 80 ? "+" : "") + ")", hits, "live".equals(ty[0])));
+                    if (!hits.isEmpty()) out.add(new Rows.Row(ty[1], hits, "live".equals(ty[0])));
                 } catch (Api.ApiException e) { error = e.getMessage(); }
             }
             final String err = error;
             a.runOnUiThread(() -> {
-                if (t != token) return;
+                if (revision != token) return;
                 rows.setRows(out);
                 status.setText(out.isEmpty() ? (err != null ? err : "Nada encontrado para \"" + q.trim() + "\".") : "Use ▼ para ver os resultados.");
+                if (focus && !out.isEmpty()) rows.post(rows::focusFirst);
             });
-        }).start();
+        });
     }
 
     private void hideKeyboard() {
@@ -127,5 +136,5 @@ public class SearchScreen implements Screen {
     }
 
     @Override public void onResume() { }
-    @Override public void onDestroy() { ui.removeCallbacksAndMessages(null); token++; }
+    @Override public void onDestroy() { ui.removeCallbacksAndMessages(null); token++; search.shutdownNow(); }
 }

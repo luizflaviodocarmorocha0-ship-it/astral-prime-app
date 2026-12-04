@@ -359,7 +359,10 @@ public class ChannelsScreen implements Screen {
 
     private void showList() {
         List<Channels.Channel> list = new ArrayList<>();
-        for (Channels.Channel ch : channelsOf(bucket)) if (filter == null || ch.serverCategories.contains(filter)) list.add(ch);
+        for (Channels.Channel ch : channelsOf(bucket)) {
+            Channels.Channel filtered = ch.inCategory(filter);
+            if (filtered != null) list.add(filtered);
+        }
         shown = list;
         count.setText(list.size() + (list.size() == 1 ? " canal" : " canais"));
         adapter.notifyDataSetChanged();

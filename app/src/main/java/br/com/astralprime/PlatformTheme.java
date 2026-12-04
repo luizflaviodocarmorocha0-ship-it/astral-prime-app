@@ -50,8 +50,11 @@ public final class PlatformTheme {
                 return new PlatformTheme(platform, 0xFF1B2530, 0xFF0F171E, 0xFF1A98FF, 0xFFFFFFFF,
                         0xFF1A98FF, 0xFF0F171E, 8, 1f, false, SANS_BOLD, "Top 10 %s no Brasil", "Novidades no Prime Video");
             case "Disney+":
-                return new PlatformTheme(platform, 0xFF1A1D29, 0xFF040714, 0xFF0072D2, 0xFFF9F9F9,
+                return new PlatformTheme(platform, 0xFF12334F, 0xFF040714, 0xFF64C6FB, 0xFFF9F9F9,
                         0xFF6FA8FF, 0xFF040714, 10, 1f, false, SANS_BOLD, "Top 10 %s no Disney+", "Novidades no Disney+");
+            case "Crunchyroll":
+                return new PlatformTheme(platform, 0xFF392017, 0xFF100C18, 0xFFFF8C48, 0xFFFFEFDC,
+                        0xFFFF8C48, 0xFF100C18, 8, 1f, false, SANS_BOLD, "Top 10 %s na Crunchyroll", "Novidades na Crunchyroll");
             case "Apple TV+":
                 return new PlatformTheme(platform, 0xFF1C1C1E, 0xFF000000, 0xFFFFFFFF, 0xFFFFFFFF,
                         0xFF8E8E93, 0xFF000000, 12, 1f, false, SANS_BOLD, "Top 10 %s no Apple TV+", "Novidades no Apple TV+");
