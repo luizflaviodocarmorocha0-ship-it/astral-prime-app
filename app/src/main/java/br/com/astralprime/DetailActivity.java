@@ -8,13 +8,13 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -32,7 +32,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Detalhe de filme (Assistir, Minha lista, Trailer) ou de série (temporadas à esquerda e episódios
+ * Detalhe fixo de filme (Assistir, Minha lista, Trailer) ou de série (temporadas e episódios
  * com capa, duração, sinopse e progresso). Os dados vêm de /api/info; nada é inventado quando a
  * origem não informa.
  */
@@ -41,12 +41,14 @@ public class DetailActivity extends Activity {
     private String type, id, name, ext, image, categoryId;
     private ImageView backdrop;
     private TextView kicker, title, plot, cast, error;
-    private LinearLayout badges, seasonsCol;
+    private LinearLayout badges, buttons;
     private TextView playBtn, listBtn, trailerBtn;
-    private TvRecyclerView episodes;
+    private TvRecyclerView seasons, episodes;
+    private boolean compact;
     private View seriesArea;
     private ProgressBar progress;
     private final EpAdapter epAdapter = new EpAdapter();
+    private final SeasonAdapter seasonAdapter = new SeasonAdapter();
     private final List<String> seasonKeys = new ArrayList<>();
     private JSONObject episodesBySeason;
     private int currentSeason = -1;
@@ -65,6 +67,7 @@ public class DetailActivity extends Activity {
         image = i.getStringExtra("image");
         categoryId = i.getStringExtra("cat");
         boolean series = "series".equals(type);
+        compact = getResources().getConfiguration().screenHeightDp < 480;
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
@@ -80,13 +83,8 @@ public class DetailActivity extends Activity {
         root.addView(fy, Ui.flp(Ui.MATCH, Ui.dp(this, 220), Gravity.BOTTOM));
 
         LinearLayout col = Ui.column(this);
-        col.setPadding(Ui.dp(this, 56), Ui.dp(this, series ? 30 : 64), Ui.dp(this, 40), Ui.dp(this, 20));
-        if (series) {
-            ScrollView detailScroll = new ScrollView(this);
-            detailScroll.setFillViewport(true);
-            detailScroll.addView(col, new ScrollView.LayoutParams(Ui.MATCH, Ui.WRAP));
-            root.addView(detailScroll, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
-        } else root.addView(col, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
+        col.setPadding(Ui.dp(this, 44), Ui.dp(this, series ? 16 : 28), Ui.dp(this, 32), Ui.dp(this, 16));
+        root.addView(col, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
 
         Catalog.Section sec = Catalog.peek(type);
         String platLogo = Logos.platform(sec == null || categoryId == null ? null : Catalog.platformOf(sec.categoryName.get(categoryId)));
@@ -94,31 +92,32 @@ public class DetailActivity extends Activity {
             ImageView pl = new ImageView(this);
             pl.setScaleType(ImageView.ScaleType.FIT_START);
             pl.setAdjustViewBounds(true);
-            col.addView(pl, Ui.lp(Ui.WRAP, Ui.dp(this, 30)));
-            Ui.margins(pl, 0, 0, 0, Ui.dp(this, 10));
+            col.addView(pl, Ui.lp(Ui.WRAP, Ui.dp(this, compact ? 18 : 24)));
+            Ui.margins(pl, 0, 0, 0, Ui.dp(this, 5));
             ImageLoader.load(pl, platLogo, Ui.dp(this, 150), android.R.color.transparent, true);
         }
         kicker = Ui.kicker(this, series ? "Série" : "Filme");
         col.addView(kicker);
-        title = Ui.display(this, name, series ? 44 : 60);
+        title = Ui.display(this, name, series ? (compact ? 33 : 39) : (compact ? 44 : 54));
+        title.setMaxLines(series && compact ? 1 : 2);
         col.addView(title, Ui.lp(Ui.MATCH, Ui.WRAP));
         Ui.margins(title, 0, Ui.dp(this, 6), 0, 0);
         badges = Ui.row(this);
         col.addView(badges);
-        Ui.margins(badges, 0, Ui.dp(this, 12), 0, 0);
+        Ui.margins(badges, 0, Ui.dp(this, 6), 0, 0);
         plot = Ui.text(this, "", 15, 0xFFDAD6F3, Ui.MEDIUM);
-        plot.setMaxLines(series ? 2 : 4);
+        plot.setMaxLines(series ? (compact ? 1 : 2) : (compact ? 3 : 4));
         plot.setEllipsize(TextUtils.TruncateAt.END);
         plot.setLineSpacing(Ui.dp(this, 3), 1.12f);
         col.addView(plot, Ui.lp(Math.min(Ui.dp(this, 600), getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 96)), Ui.WRAP));
-        Ui.margins(plot, 0, Ui.dp(this, 14), 0, 0);
+        Ui.margins(plot, 0, Ui.dp(this, 7), 0, 0);
         cast = Ui.text(this, "", 13, Ui.MUTED, Ui.MEDIUM);
         cast.setSingleLine(true);
         cast.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(cast, Ui.lp(Ui.MATCH, Ui.WRAP));
-        Ui.margins(cast, 0, Ui.dp(this, 10), 0, 0);
+        Ui.margins(cast, 0, Ui.dp(this, 5), 0, 0);
 
-        LinearLayout buttons = Ui.row(this);
+        buttons = Ui.row(this);
         playBtn = Ui.button(this, "▶  Assistir", true);
         listBtn = Ui.button(this, "", false);
         trailerBtn = Ui.button(this, "Trailer", false);
@@ -127,7 +126,7 @@ public class DetailActivity extends Activity {
         buttons.addView(listBtn);
         buttons.addView(trailerBtn);
         col.addView(buttons);
-        Ui.margins(buttons, 0, Ui.dp(this, series ? 16 : 26), 0, 0);
+        Ui.margins(buttons, 0, Ui.dp(this, series ? 10 : 18), 0, 0);
         updateListLabel();
         listBtn.setOnClickListener(v -> {
             boolean on = Store.toggleFavorite(this, asItem());
@@ -146,27 +145,22 @@ public class DetailActivity extends Activity {
         root.addView(progress, Ui.flp(Ui.dp(this, 40), Ui.dp(this, 40), Gravity.CENTER));
 
         // Série: temporadas + episódios.
-        LinearLayout area = Ui.row(this);
-        area.setGravity(Gravity.TOP);
+        LinearLayout area = Ui.column(this);
         seriesArea = area;
         seriesArea.setVisibility(View.GONE);
-        seasonsCol = Ui.column(this);
-        ScrollView seasonScroll = new ScrollView(this);
-        seasonScroll.setVerticalScrollBarEnabled(false);
-        seasonScroll.addView(seasonsCol);
-        area.addView(seasonScroll, Ui.lp(Ui.dp(this, 190), Ui.MATCH));
+        seasons = new TvRecyclerView(this);
+        seasons.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
+        seasons.setAdapter(seasonAdapter);
+        area.addView(seasons, Ui.lp(Ui.MATCH, Ui.dp(this, 36)));
         episodes = new TvRecyclerView(this);
         episodes.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
-        episodes.setAllowUpExit(true);
         episodes.setClipToPadding(false);
         episodes.setClipChildren(false);
-        episodes.setPadding(Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 60), Ui.dp(this, 8));
+        episodes.setPadding(Ui.dp(this, 4), Ui.dp(this, 5), Ui.dp(this, 16), Ui.dp(this, 6));
         episodes.setAdapter(epAdapter);
-        LinearLayout.LayoutParams ep = Ui.lp(0, Ui.MATCH, 1f);
-        ep.leftMargin = Ui.dp(this, 18);
-        area.addView(episodes, ep);
-        LinearLayout.LayoutParams ap = Ui.lp(Ui.MATCH, Ui.dp(this, 246));
-        ap.topMargin = Ui.dp(this, 18);
+        area.addView(episodes, Ui.lp(Ui.MATCH, 0, 1f));
+        LinearLayout.LayoutParams ap = Ui.lp(Ui.MATCH, 0, 1f);
+        ap.topMargin = Ui.dp(this, 9);
         col.addView(area, ap);
 
         setContentView(root);
@@ -239,13 +233,14 @@ public class DetailActivity extends Activity {
         if (name != null && name.matches("(?i).*\\b(4k|uhd)\\b.*")) badges.addView(Ui.badge(this, "4K", true));
         String age = Hero.s(info, "age", "mpaa_rating", "certification");
         if (!age.isEmpty() && age.length() <= 5) badges.addView(Ui.badge(this, age, false));
-        if ("series".equals(type) && !genre.isEmpty()) badges.addView(Ui.badge(this, genre, false));
+        if ("series".equals(type) && !firstGenre.isEmpty() && firstGenre.length() <= 32)
+            badges.addView(Ui.badge(this, firstGenre, false));
         String synopsis = Hero.s(info, "plot", "overview", "description", "synopsis");
         plot.setText(synopsis);
         plot.setVisibility(synopsis.isEmpty() ? View.GONE : View.VISIBLE);
         String actors = Hero.s(info, "cast", "actors");
         cast.setText(actors.isEmpty() ? "" : "Com " + actors);
-        cast.setVisibility(actors.isEmpty() ? View.GONE : View.VISIBLE);
+        cast.setVisibility(actors.isEmpty() || (compact && "series".equals(type)) ? View.GONE : View.VISIBLE);
         String bd = Hero.backdropOf(info);
         if (bd == null) bd = Hero.s(info, "movie_image", "cover");
         float d = getResources().getDisplayMetrics().density;
@@ -283,7 +278,11 @@ public class DetailActivity extends Activity {
         seasonKeys.clear();
         if (episodesBySeason != null) {
             Iterator<String> it = episodesBySeason.keys();
-            while (it.hasNext()) seasonKeys.add(it.next());
+            while (it.hasNext()) {
+                String key = it.next();
+                JSONArray entries = episodesBySeason.optJSONArray(key);
+                if (entries != null && entries.length() > 0) seasonKeys.add(key);
+            }
         }
         Collections.sort(seasonKeys, (a, b) -> {
             try { return Integer.compare(Integer.parseInt(a), Integer.parseInt(b)); }
@@ -297,47 +296,25 @@ public class DetailActivity extends Activity {
             error.setVisibility(View.VISIBLE);
             return;
         }
-        seasonsCol.removeAllViews();
-        for (int i = 0; i < seasonKeys.size(); i++) {
-            final int idx = i;
-            String k = seasonKeys.get(i);
-            JSONArray eps = episodesBySeason.optJSONArray(k);
-            int n = eps == null ? 0 : eps.length();
-            LinearLayout row = Ui.row(this);
-            float r = Ui.dp(this, 9);
-            row.setBackground(Ui.states(Ui.round(Ui.GOLD, r), Ui.round(0xFF2E2756, r, Ui.GOLD, Ui.dp(this, 1)), Ui.round(Ui.SURFACE, r)));
-            row.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 12), 0);
-            row.setFocusable(true);
-            row.setClickable(true);
-            TextView label = Ui.text(this, "0".equals(k) ? "Especiais" : "Temporada " + k, 14, Ui.TEXT, Ui.BOLD);
-            label.setTextColor(Ui.textStates(Ui.INK, Ui.GOLD, Ui.TEXT));
-            label.setDuplicateParentStateEnabled(true);
-            row.addView(label, Ui.lp(0, Ui.WRAP, 1f));
-            TextView count = Ui.text(this, n + " ep.", 11, Ui.MUTED, Ui.MEDIUM);
-            count.setTextColor(Ui.textStates(0xFF5A4512, Ui.MUTED, Ui.MUTED));
-            count.setDuplicateParentStateEnabled(true);
-            row.addView(count);
-            row.setContentDescription(label.getText() + ", " + n + " episódios");
-            row.setOnFocusChangeListener((v, has) -> { if (has) selectSeason(idx); });
-            row.setOnClickListener(v -> { selectSeason(idx); episodes.focusPosition(0); });
-            LinearLayout.LayoutParams lp = Ui.lp(Ui.MATCH, Ui.dp(this, 42));
-            lp.bottomMargin = Ui.dp(this, 8);
-            seasonsCol.addView(row, lp);
-        }
         seriesArea.setVisibility(View.VISIBLE);
         playBtn.setVisibility(View.VISIBLE);
         int start = 0;
         int[] at = locate(Store.lastEpisode(this, id));
         if (at != null) start = at[0];
+        seasonAdapter.notifyDataSetChanged();
         selectSeason(start);
         updateSeriesPlay();
         playBtn.requestFocus();
     }
 
     private void selectSeason(int idx) {
-        if (idx == currentSeason) return;
+        if (idx == currentSeason || idx < 0 || idx >= seasonKeys.size()) return;
+        int previous = currentSeason;
         currentSeason = idx;
-        for (int i = 0; i < seasonsCol.getChildCount(); i++) seasonsCol.getChildAt(i).setActivated(i == idx);
+        if (previous >= 0) seasonAdapter.notifyItemChanged(previous);
+        seasonAdapter.notifyItemChanged(idx);
+        seasons.setFocusMemory(idx);
+        seasons.scrollToPosition(idx);
         JSONArray eps = episodesBySeason.optJSONArray(seasonKeys.get(idx));
         List<JSONObject> list = new ArrayList<>();
         if (eps != null) for (int i = 0; i < eps.length(); i++) { JSONObject e = eps.optJSONObject(i); if (e != null) list.add(e); }
@@ -345,6 +322,29 @@ public class DetailActivity extends Activity {
         epAdapter.notifyDataSetChanged();
         episodes.resetFocusMemory();
         episodes.scrollToPosition(0);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int key = event.getKeyCode();
+        if (event.getAction() == KeyEvent.ACTION_DOWN && currentSeason >= 0
+                && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)) {
+            View focus = getCurrentFocus();
+            if (HomeActivity.isInside(focus, episodes) && key == KeyEvent.KEYCODE_DPAD_UP) {
+                seasons.focusPosition(currentSeason);
+                return true;
+            }
+            if (HomeActivity.isInside(focus, seasons)) {
+                if (key == KeyEvent.KEYCODE_DPAD_UP) playBtn.requestFocus();
+                else episodes.focusPosition(episodes.lastFocusedPosition());
+                return true;
+            }
+            if (key == KeyEvent.KEYCODE_DPAD_DOWN && HomeActivity.isInside(focus, buttons)) {
+                seasons.focusPosition(currentSeason);
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     /** "Continuar T1:E2" quando há episódio começado; "Próximo" se terminou; senão "Assistir T1:E1". */
@@ -452,6 +452,42 @@ public class DetailActivity extends Activity {
         return duration == null ? Hero.duration(e) : duration;
     }
 
+    class SeasonAdapter extends RecyclerView.Adapter<SeasonAdapter.VH> {
+        class VH extends RecyclerView.ViewHolder {
+            final TextView chip;
+            VH(TextView chip) { super(chip); this.chip = chip; }
+        }
+
+        @NonNull @Override
+        public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            TextView chip = Ui.chip(DetailActivity.this, "");
+            RecyclerView.LayoutParams size = new RecyclerView.LayoutParams(Ui.WRAP, Ui.MATCH);
+            size.rightMargin = Ui.dp(DetailActivity.this, 8);
+            chip.setLayoutParams(size);
+            VH holder = new VH(chip);
+            chip.setOnClickListener(view -> {
+                int position = holder.getBindingAdapterPosition();
+                if (position == RecyclerView.NO_POSITION) return;
+                selectSeason(position);
+                episodes.focusPosition(episodes.lastFocusedPosition());
+            });
+            return holder;
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull VH holder, int position) {
+            String season = seasonKeys.get(position);
+            String label = "0".equals(season) ? "Especiais" : "Temporada " + season;
+            JSONArray entries = episodesBySeason.optJSONArray(season);
+            int size = entries == null ? 0 : entries.length();
+            holder.chip.setText(label + "  ·  " + size + " ep.");
+            holder.chip.setActivated(position == currentSeason);
+            holder.chip.setContentDescription(label + ", " + size + (size == 1 ? " episódio" : " episódios"));
+        }
+
+        @Override public int getItemCount() { return seasonKeys.size(); }
+    }
+
     class EpAdapter extends RecyclerView.Adapter<EpAdapter.VH> {
         List<JSONObject> items = new ArrayList<>();
 
@@ -469,7 +505,7 @@ public class DetailActivity extends Activity {
         public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             Activity c = DetailActivity.this;
             LinearLayout card = Ui.column(c);
-            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(Ui.dp(c, 250), Ui.MATCH);
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(Ui.dp(c, compact ? 210 : 234), Ui.MATCH);
             lp.rightMargin = Ui.dp(c, 14);
             card.setLayoutParams(lp);
             float r = Ui.dp(c, 11);
@@ -497,17 +533,17 @@ public class DetailActivity extends Activity {
             bar.setBackgroundColor(Ui.GOLD);
             track.addView(bar, new FrameLayout.LayoutParams(0, Ui.MATCH));
             top.addView(track, Ui.flp(Ui.MATCH, Ui.dp(c, 4), Gravity.BOTTOM));
-            card.addView(top, Ui.lp(Ui.MATCH, Ui.dp(c, 123)));
+            card.addView(top, Ui.lp(Ui.MATCH, 0, 1f));
 
             LinearLayout body = Ui.column(c);
-            body.setPadding(Ui.dp(c, 10), Ui.dp(c, 9), Ui.dp(c, 10), Ui.dp(c, 8));
+            body.setPadding(Ui.dp(c, 10), Ui.dp(c, 6), Ui.dp(c, 10), Ui.dp(c, 6));
             TextView state = Ui.text(c, "", 11, Ui.PURPLE, Ui.BOLD);
             state.setLetterSpacing(0.08f);
             TextView name = Ui.text(c, "", 15, Ui.TEXT, Ui.BOLD);
             name.setSingleLine(true);
             name.setEllipsize(TextUtils.TruncateAt.END);
             TextView desc = Ui.text(c, "", 12, Ui.MUTED, Ui.MEDIUM);
-            desc.setMaxLines(3);
+            desc.setMaxLines(compact ? 2 : 3);
             desc.setEllipsize(TextUtils.TruncateAt.END);
             desc.setLineSpacing(Ui.dp(c, 2), 1f);
             body.addView(state);
