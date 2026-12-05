@@ -383,6 +383,47 @@ public final class Catalog {
             "(?:^|[^a-z0-9])l(?:$|[^a-z0-9])|\\blegendad[oa]s?\\b");
 
     static boolean isSubtitled(String label) { return SUBTITLED.matcher(Ui.norm(label)).find(); }
+    private static final Pattern SECONDARY_CATEGORY = Pattern.compile(
+            "\\b(power rangers|audio ?books?|audio ?livros?|cursos?|novelas? sbt internacional)\\b|\\bsbt internacional\\b");
+    private static final Pattern COLLECTION = Pattern.compile("\\b(coletaneas?|colecao|colecoes|franquias?|sagas?)\\b");
+    private static final String[] MOVIE_COLLECTIONS = {
+            "Harry Potter", "Velozes e Furiosos", "Missão Impossível", "O Senhor dos Anéis",
+            "Star Wars", "John Wick", "Jogos Vorazes"
+    };
+
+    static boolean isSecondaryCategory(String label) { return SECONDARY_CATEGORY.matcher(Ui.norm(label)).find(); }
+
+    static LinkedHashMap<String, List<Item>> movieCollections(Section section) {
+        LinkedHashMap<String, List<Item>> result = new LinkedHashMap<>();
+        for (Category category : section.categories) {
+            if (!COLLECTION.matcher(Ui.norm(category.name)).find() || isSubtitled(category.name)) continue;
+            List<Item> titles = distinctCollection(section.items(category.id));
+            if (titles.size() >= 2) result.put(category.name, titles);
+            if (result.size() == 6) return result;
+        }
+        for (String franchise : MOVIE_COLLECTIONS) {
+            String prefix = Ui.norm(franchise).replaceAll("[^a-z0-9]+", " ");
+            List<Item> matches = new ArrayList<>();
+            for (Item item : itemsOf(section, null)) {
+                String title = normalizedTitle(item);
+                if (title.equals(prefix) || title.startsWith(prefix + " ")) matches.add(item);
+            }
+            if (matches.size() >= 2) result.put(franchise, distinctCollection(matches));
+            if (result.size() == 6) break;
+        }
+        return result;
+    }
+
+    private static List<Item> distinctCollection(List<Item> candidates) {
+        List<Item> titles = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Item item : candidates) {
+            if ((metadataMask(item) & (1 << EROTIC)) != 0) continue;
+            if (seen.add(normalizedTitle(item))) titles.add(item);
+            if (titles.size() == 24) break;
+        }
+        return titles;
+    }
     static int genreCount() { return GENRES.length; }
     static String genreLabel(int index) { return GENRES[index][1]; }
 
@@ -425,7 +466,7 @@ public final class Catalog {
             if ((mask & (1 << EROTIC)) != 0) continue;
             while (mask != 0) {
                 int index = Integer.numberOfTrailingZeros(mask);
-                if (groups.get(index).size() < 24) groups.get(index).add(item);
+                groups.get(index).add(item);
                 mask &= mask - 1;
             }
         }

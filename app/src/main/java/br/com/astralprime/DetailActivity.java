@@ -54,6 +54,8 @@ public class DetailActivity extends Activity {
     private int currentSeason = -1;
     private String trailer;
     private String seriesCover;
+    private int seriesGenreMask;
+    private String resumeEpisode;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -66,6 +68,7 @@ public class DetailActivity extends Activity {
         ext = i.getStringExtra("ext");
         image = i.getStringExtra("image");
         categoryId = i.getStringExtra("cat");
+        if (savedInstanceState == null) resumeEpisode = i.getStringExtra("resume_episode");
         boolean series = "series".equals(type);
         compact = getResources().getConfiguration().screenHeightDp < 480;
 
@@ -221,7 +224,8 @@ public class DetailActivity extends Activity {
             if (!e.isEmpty()) ext = e;
         }
         if (!t.isEmpty()) { name = t; title.setText(t.toUpperCase(Locale.ROOT)); }
-        String genre = Hero.s(info, "genre");
+        String genre = Hero.s(info, "genre", "genres");
+        seriesGenreMask = Catalog.genreMask(genre);
         String firstGenre = genre.split("[,/]")[0].trim();
         badges.removeAllViews();
         String year = Hero.s(info, "releasedate", "releaseDate", "year");
@@ -263,6 +267,7 @@ public class DetailActivity extends Activity {
     private void playMovie() {
         List<PlayQueue.Entry> q = new ArrayList<>();
         PlayQueue.Entry e = new PlayQueue.Entry("movie", id, ext == null ? "mp4" : ext, name, null);
+        e.plot = plot.getText().toString();
         e.image = image;
         Store.Progress pr = Store.progress(this, "movie", id);
         if (pr != null && pr.pos > 60000 && !pr.finished()) e.startPosMs = pr.pos;
@@ -305,6 +310,12 @@ public class DetailActivity extends Activity {
         selectSeason(start);
         updateSeriesPlay();
         playBtn.requestFocus();
+        int[] resume = locate(resumeEpisode);
+        resumeEpisode = null;
+        if (resume != null) {
+            selectSeason(resume[0]);
+            playEpisode(resume[1]);
+        }
     }
 
     private void selectSeason(int idx) {
@@ -416,18 +427,35 @@ public class DetailActivity extends Activity {
 
     private void playEpisode(int pos) {
         List<PlayQueue.Entry> q = new ArrayList<>();
-        String season = seasonKeys.get(currentSeason);
-        for (JSONObject e : epAdapter.items) {
-            String eid = e.optString("id");
-            String num = e.optString("episode_num", "");
-            String et = Hero.s(e, "title");
-            String sub = ("0".equals(season) ? "Especial" : "T" + season) + (num.isEmpty() ? "" : " · E" + num);
-            String ce = Hero.s(e, "container_extension");
-            PlayQueue.Entry entry = new PlayQueue.Entry("series", eid, ce.isEmpty() ? "mp4" : ce, et.isEmpty() ? name : et, name + " · " + sub);
-            entry.image = seriesCover == null || seriesCover.isEmpty() ? image : seriesCover;
-            entry.seriesId = id;
-            q.add(entry);
+        int selected = 0;
+        int genreMask = seriesGenreMask;
+        for (int s = 0; s < seasonKeys.size(); s++) {
+            String season = seasonKeys.get(s);
+            JSONArray episodes = episodesBySeason.optJSONArray(season);
+            if (episodes == null) continue;
+            for (int eIndex = 0; eIndex < episodes.length(); eIndex++) {
+                JSONObject e = episodes.optJSONObject(eIndex);
+                if (e == null || e.optString("id").isEmpty()) continue;
+                if (s == currentSeason && eIndex == pos) selected = q.size();
+                String eid = e.optString("id");
+                String num = e.optString("episode_num", "");
+                String et = Hero.s(e, "title");
+                String sub = ("0".equals(season) ? "Especial" : "T" + season) + (num.isEmpty() ? "" : " · E" + num);
+                String ce = Hero.s(e, "container_extension");
+                PlayQueue.Entry entry = new PlayQueue.Entry("series", eid, ce.isEmpty() ? "mp4" : ce, et.isEmpty() ? name : et, name + " · " + sub);
+                entry.image = seriesCover == null || seriesCover.isEmpty() ? image : seriesCover;
+                entry.seriesId = id;
+                entry.seriesName = name;
+                entry.season = season;
+                entry.plot = epPlot(e);
+                entry.genreMask = genreMask;
+                String still = epThumb(e);
+                if (still != null) entry.image = still;
+                q.add(entry);
+            }
         }
+        if (q.isEmpty()) return;
+        pos = selected;
         if (pos >= 0 && pos < q.size()) {
             Store.Progress pr = Store.progress(this, "series", q.get(pos).id);
             if (pr != null && pr.pos > 60000 && !pr.finished()) q.get(pos).startPosMs = pr.pos;

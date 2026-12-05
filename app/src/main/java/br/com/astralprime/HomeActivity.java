@@ -79,9 +79,8 @@ public class HomeActivity extends Activity {
         rail.setPadding(Ui.dp(this, 12), Ui.dp(this, 18), Ui.dp(this, 12), Ui.dp(this, 18));
         rail.setBackgroundColor(0xFF0D0B20);
         ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.ic_brand);
+        logo.setImageResource(R.drawable.astral_mark);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        logo.setBackground(Ui.round(0xFF15122C, Ui.dp(this, 10)));
         int lp = Ui.dp(this, 4);
         logo.setPadding(lp, lp, lp, lp);
         LinearLayout.LayoutParams logoP = Ui.lp(Ui.dp(this, 46), Ui.dp(this, 46));

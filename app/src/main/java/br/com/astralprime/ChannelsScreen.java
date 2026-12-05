@@ -363,6 +363,13 @@ public class ChannelsScreen implements Screen {
             Channels.Channel filtered = ch.inCategory(filter);
             if (filtered != null) list.add(filtered);
         }
+        if ("abertos".equals(bucket)) {
+            List<String> major = java.util.Arrays.asList("b:globo", "b:sbt", "b:band", "b:record");
+            java.util.Collections.sort(list, (left, right) -> {
+                int l = major.indexOf(left.key), r = major.indexOf(right.key);
+                return Integer.compare(l < 0 ? major.size() : l, r < 0 ? major.size() : r);
+            });
+        }
         shown = list;
         count.setText(list.size() + (list.size() == 1 ? " canal" : " canais"));
         adapter.notifyDataSetChanged();
@@ -422,7 +429,15 @@ public class ChannelsScreen implements Screen {
             lp.setMargins(m, m, m, m);
             card.setLayoutParams(lp);
             VH vh = new VH(card);
-            card.setOnClickListener(v -> { int p = vh.getBindingAdapterPosition(); if (p != RecyclerView.NO_POSITION) play(shown, p, null); });
+            card.setOnClickListener(v -> {
+                int position = vh.getBindingAdapterPosition();
+                if (position == RecyclerView.NO_POSITION) return;
+                List<Channels.Channel> active = shown;
+                Channels.Channel channel = active.get(position);
+                if ("abertos".equals(bucket) && channel.broadcaster)
+                    ChannelDialogs.affiliates(a, channel, item -> play(active, position, item));
+                else play(active, position, null);
+            });
             card.setOnLongClickListener(v -> {
                 int p = vh.getBindingAdapterPosition();
                 if (p == RecyclerView.NO_POSITION) return true;

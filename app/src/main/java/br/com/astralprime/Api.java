@@ -509,6 +509,13 @@ public final class Api {
         public String url, fallback, format;
     }
 
+    static void reportPlayback(String endpoint, JSONObject payload) {
+        if (cookie == null) return;
+        String path = "failure".equals(endpoint) ? "/api/playback/failure" : "/api/playback/activity";
+        try { tvPost(path, payload, true, false); }
+        catch (ApiException ignored) { /* A telemetria não interfere na reprodução. */ }
+    }
+
     /** /api/play — devolve a URL direta e a rota pelo proxy /media do próprio site (preferida). */
     public static Play play(String type, String id, String ext) throws ApiException {
         String q = "/api/play?tipo=" + type + "&id=" + id + (ext != null && ext.matches("[a-z0-9]{2,5}") ? "&ext=" + ext : "");

@@ -25,11 +25,26 @@ public final class Nav {
             a.startActivity(new Intent(a, VideoActivity.class));
             return;
         }
-        if (it.resumeMs > 0 && (it.seriesId != null || "movie".equals(it.type))) {
+        if (it.resumeMs > 0 && it.seriesId != null) {
+            Catalog.Section catalog = Catalog.peek("series");
+            Item series = null;
+            if (catalog != null) for (Item candidate : catalog.all) {
+                if (it.seriesId.equals(candidate.id)) { series = candidate; break; }
+            }
+            if (series == null) {
+                series = it.copy();
+                series.id = it.seriesId;
+                if (it.subtitle != null && it.subtitle.contains(" · "))
+                    series.name = it.subtitle.substring(0, it.subtitle.indexOf(" · "));
+            }
+            openDetail(a, series, it.id);
+            return;
+        }
+        if (it.resumeMs > 0 && "movie".equals(it.type)) {
             // Continuar assistindo: volta direto ao ponto salvo.
             String playType = it.seriesId != null ? "series" : "movie";
             PlayQueue.Entry e = new PlayQueue.Entry(playType, it.id, it.ext == null ? "mp4" : it.ext, it.name, it.subtitle);
-            e.image = it.image; e.seriesId = it.seriesId; e.startPosMs = it.resumeMs;
+            e.image = it.image; e.seriesId = it.seriesId; e.plot = it.plot; e.startPosMs = it.resumeMs;
             List<PlayQueue.Entry> q = new ArrayList<>();
             q.add(e);
             PlayQueue.set(q, 0);
@@ -40,7 +55,12 @@ public final class Nav {
     }
 
     public static void detail(Activity a, Item it) {
+        openDetail(a, it, null);
+    }
+
+    private static void openDetail(Activity a, Item it, String resumeEpisode) {
         Intent i = new Intent(a, DetailActivity.class);
+        if (resumeEpisode != null) i.putExtra("resume_episode", resumeEpisode);
         i.putExtra("type", it.type);
         i.putExtra("id", it.id);
         i.putExtra("name", it.name);

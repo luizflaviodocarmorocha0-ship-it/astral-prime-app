@@ -38,11 +38,12 @@ public class Rows extends RecyclerView {
         public String logo;        // logo da plataforma antes do título
         public boolean ranked;     // Top 10: número grande ao lado do pôster
         public String kicker;      // texto pequeno acima do título
-        boolean subtitled;
+        boolean subtitled, genre;
         public Row(String title, List<Item> items, boolean wide) { this.title = title; this.items = items; this.wide = wide; }
         public Row logo(String l) { logo = l; return this; }
         public Row ranked() { ranked = true; return this; }
         Row subtitled() { subtitled = true; return this; }
+        Row genre() { genre = true; return this; }
     }
 
     private final List<Row> rows = new ArrayList<>();
@@ -51,6 +52,8 @@ public class Rows extends RecyclerView {
     private final Adapter adapter = new Adapter();
     private PlatformTheme theme = PlatformTheme.ASTRAL;
     private boolean compact;
+    private final Map<String, Long> rowIds = new HashMap<>();
+    private long nextRowId;
 
     public Rows(Context c) {
         super(c);
@@ -66,6 +69,7 @@ public class Rows extends RecyclerView {
         setItemAnimator(null);
         setClipToPadding(false);
         setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
+        adapter.setHasStableIds(true);
         setAdapter(adapter);
     }
 
@@ -84,7 +88,7 @@ public class Rows extends RecyclerView {
 
     public void setRows(List<Row> list) {
         rows.clear();
-        for (Row r : list) if (r.items != null && !r.items.isEmpty()) rows.add(r);
+        for (Row r : list) if (r.genre || (r.items != null && !r.items.isEmpty())) rows.add(r);
         memory.clear();
         adapter.notifyDataSetChanged();
         scrollToPosition(0);
@@ -92,30 +96,42 @@ public class Rows extends RecyclerView {
 
     public int rowCount() { return rows.size(); }
 
-    void appendNewRows(List<Row> additions) {
-        java.util.Set<String> titles = new java.util.HashSet<>();
-        for (Row row : rows) titles.add(row.title);
-        List<Row> newRows = new ArrayList<>();
-        for (Row row : additions) if (!row.items.isEmpty() && titles.add(row.title)) newRows.add(row);
-        if (newRows.isEmpty()) return;
-        int start = 0;
-        while (start < rows.size() && !rows.get(start).subtitled) start++;
-        for (int i = rows.size() - 1; i >= start; i--) {
-            Integer remembered = memory.remove(i);
-            if (remembered != null) memory.put(i + newRows.size(), remembered);
+    void updateHome(List<Row> list) {
+        int previous = rows.size();
+        Map<String, Integer> remembered = new HashMap<>();
+        for (int i = 0; i < rows.size(); i++) remembered.put(rows.get(i).title, memoryOf(i));
+        rows.clear();
+        memory.clear();
+        for (Row row : list) if (!row.items.isEmpty()) {
+            Integer position = remembered.get(row.title);
+            if (position != null) memory.put(rows.size(), Math.min(position, row.items.size() - 1));
+            rows.add(row);
         }
-        rows.addAll(start, newRows);
-        adapter.notifyItemRangeInserted(start, newRows.size());
-        adapter.notifyItemRangeChanged(start + newRows.size(), rows.size() - start - newRows.size());
+        adapter.notifyDataSetChanged();
+        if (previous == 0) scrollToPosition(0);
+    }
+
+    void refreshGenres(Map<String, Row> fresh) {
+        for (int i = 0; i < rows.size(); i++) {
+            Row row = rows.get(i);
+            Row update = fresh.get(row.title);
+            if (!row.genre || update == null || row.items.equals(update.items)) continue;
+            rows.set(i, update);
+            adapter.notifyItemChanged(i);
+        }
     }
 
     /** Foca o primeiro cartão da primeira linha (ou da linha lembrada). */
     public void focusFirst() {
         if (rows.isEmpty()) return;
-        scrollToPosition(0);
+        int first = 0;
+        while (first < rows.size() && rows.get(first).items.isEmpty()) first++;
+        if (first == rows.size()) return;
+        final int position = first;
+        scrollToPosition(position);
         post(() -> {
-            ViewHolder vh = findViewHolderForAdapterPosition(0);
-            if (vh instanceof Adapter.RowVH) ((Adapter.RowVH) vh).list.focusPosition(memoryOf(0));
+            ViewHolder vh = findViewHolderForAdapterPosition(position);
+            if (vh instanceof Adapter.RowVH) ((Adapter.RowVH) vh).list.focusPosition(memoryOf(position));
             else requestFocus();
         });
     }
@@ -126,9 +142,12 @@ public class Rows extends RecyclerView {
         class RowVH extends ViewHolder {
             final TextView title;
             final ImageView logo;
+            final TextView empty;
             final TvRecyclerView list;
             final Cards cards = new Cards();
-            RowVH(LinearLayout v, TextView t, ImageView lg, TvRecyclerView l) { super(v); title = t; logo = lg; list = l; }
+            RowVH(LinearLayout v, TextView t, ImageView lg, TvRecyclerView l, TextView e) {
+                super(v); title = t; logo = lg; list = l; empty = e;
+            }
         }
 
         @NonNull @Override
@@ -155,7 +174,10 @@ public class Rows extends RecyclerView {
             l.setClipChildren(false);
             l.setPadding(Ui.dp(c, 4), Ui.dp(c, 6), Ui.dp(c, 40), Ui.dp(c, 6));
             v.addView(l, Ui.lp(Ui.MATCH, Ui.WRAP));
-            RowVH vh = new RowVH(v, t, lg, l);
+            TextView empty = Ui.text(c, "Nenhum título identificado", 13, Ui.MUTED, Ui.MEDIUM);
+            empty.setPadding(Ui.dp(c, 4), 0, 0, 0);
+            v.addView(empty);
+            RowVH vh = new RowVH(v, t, lg, l, empty);
             l.setAdapter(vh.cards);
             return vh;
         }
@@ -169,9 +191,29 @@ public class Rows extends RecyclerView {
             h.title.setTextColor(r.ranked && theme.isDefault() ? Ui.GOLD : theme.title);
             h.logo.setVisibility(r.logo == null ? View.GONE : View.VISIBLE);
             if (r.logo != null) ImageLoader.load(h.logo, r.logo, Ui.dp(h.itemView.getContext(), 100), android.R.color.transparent, true);
+            boolean empty = r.items.isEmpty();
+            h.empty.setVisibility(empty ? View.VISIBLE : View.GONE);
+            h.list.setVisibility(empty ? View.GONE : View.VISIBLE);
             h.cards.bind(r, position);
             h.list.setFocusMemory(memoryOf(position));
             h.list.scrollToPosition(memoryOf(position));
+        }
+
+        @Override public long getItemId(int position) {
+            Row row = rows.get(position);
+            String key = row.title + (row.genre ? ":genre" : ":other");
+            int occurrence = 0;
+            for (int i = 0; i < position; i++) {
+                Row before = rows.get(i);
+                if (before.genre == row.genre && before.title.equals(row.title)) occurrence++;
+            }
+            key += ":" + occurrence;
+            Long id = rowIds.get(key);
+            if (id == null) {
+                id = nextRowId++;
+                rowIds.put(key, id);
+            }
+            return id;
         }
 
         @Override public int getItemCount() { return rows.size(); }

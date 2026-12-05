@@ -52,6 +52,25 @@ public class VideoActivity extends Activity {
     private View infoBox, errorBox;
     private TextView infoTitle, infoSub, errorText;
     private LiveOverlay overlay;
+    private VodControls vod;
+    private boolean ending, creditsChosen, awaitingMedia, resumeAfterPause;
+    private TextView countdown;
+    private boolean creditsPreview;
+    private int videoDescendants;
+    private boolean videoFocusable;
+    private final Runnable vodTick = new Runnable() {
+        @Override public void run() {
+            if (player == null || live || awaitingMedia || isFinishing()) return;
+            if (vod.getVisibility() == View.VISIBLE && !ending) vod.update();
+            long duration = player.getDuration();
+            long remaining = duration - player.getCurrentPosition();
+            if (!ending && !creditsChosen && player.isPlaying() && duration >= 120000
+                    && remaining > 0 && remaining <= 12000 && nextInSeason()) showEnd(false);
+            if (ending && countdown != null)
+                countdown.setText("▶ Próximo episódio · " + Math.max(1, (remaining + 999) / 1000) + " s");
+            ui.postDelayed(this, 500);
+        }
+    };
     private NumberZap zapPad;
     private int swallowUp = -1;
 
@@ -63,12 +82,19 @@ public class VideoActivity extends Activity {
     private String format;
     private int token;
     private int retries;
+    private boolean liveWindowRecovered;
+    private final PlaybackTelemetry telemetry = new PlaybackTelemetry();
+    private PlayQueue.Entry trackedEntry;
     private Runnable pendingZap;
     private final Set<Integer> triedSiblings = new HashSet<>();
     private final Runnable hideInfo = () -> infoBox.setVisibility(View.GONE);
     private final Runnable hideOverlay = () -> { if (overlay != null) overlay.setVisibility(View.GONE); view.requestFocus(); };
     private final Runnable saveTick = new Runnable() {
-        @Override public void run() { saveProgress(); ui.postDelayed(this, 10000); }
+        @Override public void run() {
+            saveProgress();
+            if (trackedEntry != null && player != null && player.isPlaying()) telemetry.heartbeat(trackedEntry);
+            ui.postDelayed(this, 10000);
+        }
     };
 
     @Override
@@ -101,7 +127,7 @@ public class VideoActivity extends Activity {
 
         http = new DefaultHttpDataSource.Factory()
                 .setUserAgent(Api.UA)
-                .setAllowCrossProtocolRedirects(true)
+                .setAllowCrossProtocolRedirects(false)
                 .setConnectTimeoutMs(15000)
                 .setReadTimeoutMs(25000);
         DefaultExtractorsFactory ext = new DefaultExtractorsFactory()
@@ -109,7 +135,7 @@ public class VideoActivity extends Activity {
                         | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS);
         // Buffer menor para começar rápido (zapping de canais) sem travar em TV Box modesta.
         DefaultLoadControl load = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(15000, 40000, 1500, 3000)
+                .setBufferDurationsMs(15000, DevicePerformance.isEconomy(this) ? 25000 : 40000, 1500, 3000)
                 .build();
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(this).setEnableDecoderFallback(true);
         player = new ExoPlayer.Builder(this, renderers)
@@ -120,17 +146,33 @@ public class VideoActivity extends Activity {
         PlayerPrefs.apply(this, player);
         player.addListener(new Player.Listener() {
             @Override public void onPlayerError(@NonNull PlaybackException error) { handleError(error); }
+            @Override public void onRenderedFirstFrame() {
+                if (trackedEntry == null) return;
+                telemetry.rendered(trackedEntry);
+                retries = 0;
+                liveWindowRecovered = false;
+            }
             @Override public void onPlaybackStateChanged(int state) {
-                if (state == Player.STATE_READY) { retries = 0; errorBox.setVisibility(View.GONE); }
-                if (state == Player.STATE_ENDED && !live) {
+                if (state == Player.STATE_READY) {
+                    errorBox.setVisibility(View.GONE);
+                    awaitingMedia = false;
+                    if (!live) {
+                        ui.removeCallbacks(vodTick);
+                        ui.post(vodTick);
+                    }
+                }
+                if (state == Player.STATE_ENDED && !live && !awaitingMedia) {
                     saveProgress();
-                    if (idx + 1 < queue.size()) playIndex(idx + 1); else finish();
+                    if (ending && countdown != null) playIndex(idx + 1);
+                    else showEnd(true);
                 }
             }
         });
         view.setPlayer(player);
         view.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS);
-        view.setControllerShowTimeoutMs(4000);
+        vod = new VodControls(this, player);
+        FrameLayout root = (FrameLayout) view.getParent();
+        root.addView(vod, root.indexOfChild(errorBox), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         view.setKeepScreenOn(true);
 
         playIndex(idx);
@@ -155,14 +197,32 @@ public class VideoActivity extends Activity {
 
     private void playIndex(int i) {
         saveProgress();
+        closeVod();
+        awaitingMedia = true;
+        creditsChosen = false;
+        ui.removeCallbacks(vodTick);
         idx = i;
         final PlayQueue.Entry e = queue.get(i);
+        if (trackedEntry != e) {
+            if (trackedEntry != null) telemetry.stopped(trackedEntry);
+            trackedEntry = e;
+            telemetry.begin();
+            liveWindowRecovered = false;
+        }
         live = "live".equals(e.type);
-        view.setUseController(!live);
+        view.setUseController(false);
+        view.requestFocus();
+        if (!live) {
+            var selection = player.getTrackSelectionParameters().buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO).clearOverridesOfType(C.TRACK_TYPE_TEXT);
+            player.setTrackSelectionParameters(selection.build());
+            PlayerPrefs.apply(this, player);
+        }
         if (live && e.channelKey != null) Channels.prefs(this).touch(e.channelKey);
         errorBox.setVisibility(View.GONE);
         showInfo(e);
         player.stop();
+        routes.clear();
         final int t = ++token;
         new Thread(() -> {
             try {
@@ -171,8 +231,12 @@ public class VideoActivity extends Activity {
                     if (t != token || isFinishing()) return;
                     routes.clear();
                     // Rota preferida: proxy /media do próprio site (a CDN direta pode bloquear o IP).
-                    if (p.fallback != null) routes.add(p.fallback);
-                    if (p.url != null && !p.url.equals(p.fallback)) routes.add(p.url);
+                    if (isHttpsMedia(p.fallback)) routes.add(p.fallback);
+                    if (isHttpsMedia(p.url) && !routes.contains(p.url)) routes.add(p.url);
+                    if (routes.isEmpty()) {
+                        showError("Não foi possível obter uma rota segura de reprodução.");
+                        return;
+                    }
                     format = p.format;
                     routeIdx = 0;
                     startRoute(e.startPosMs);
@@ -182,11 +246,17 @@ public class VideoActivity extends Activity {
                 ui.post(() -> {
                     if (t != token || isFinishing()) return;
                     if (ex.code == 401) { Nav.login(this); return; }
-                    if (live && trySibling()) return;
+                    if (ex.code != 403 && live && trySibling()) return;
                     showError(ex.getMessage());
                 });
             }
         }).start();
+    }
+
+    private static boolean isHttpsMedia(String value) {
+        if (value == null) return false;
+        android.net.Uri uri = android.net.Uri.parse(value);
+        return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null && uri.getUserInfo() == null;
     }
 
     private void startRoute(long startPos) {
@@ -208,7 +278,8 @@ public class VideoActivity extends Activity {
     }
 
     private void handleError(PlaybackException err) {
-        if (err.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+        if (err.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && !liveWindowRecovered) {
+            liveWindowRecovered = true;
             player.seekToDefaultPosition();
             player.prepare();
             return;
@@ -224,6 +295,8 @@ public class VideoActivity extends Activity {
             return;
         }
         if (live && trySibling()) return;
+        if (trackedEntry != null) telemetry.failed(trackedEntry, err.errorCode == PlaybackException.ERROR_CODE_TIMEOUT
+                ? "timeout" : "source");
         showError("Não foi possível reproduzir este conteúdo agora. A fonte pode estar fora do ar.");
     }
 
@@ -262,6 +335,7 @@ public class VideoActivity extends Activity {
     }
 
     private void showError(String msg) {
+        closeVod();
         errorText.setText(msg);
         errorBox.setVisibility(View.VISIBLE);
     }
@@ -370,18 +444,42 @@ public class VideoActivity extends Activity {
                     default:
                         if (ok || k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_GUIDE) { showOverlay(true); return true; }
                 }
-            } else if (!view.isControllerFullyVisible()) {
-                switch (k) {
-                    case KeyEvent.KEYCODE_DPAD_LEFT: seekBy(-10000); return true;
-                    case KeyEvent.KEYCODE_DPAD_RIGHT: seekBy(10000); return true;
-                    case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_DOWN:
-                        view.showController(); return true;
-                    default:
-                        if (ok) {
-                            player.setPlayWhenReady(!player.getPlayWhenReady());
-                            view.showController();
-                            return true;
-                        }
+            } else if (!awaitingMedia && errorBox.getVisibility() != View.VISIBLE) {
+                if (k == KeyEvent.KEYCODE_BACK && vod.getVisibility() == View.VISIBLE) {
+                    if (!vod.cancelSeek()) {
+                        if (ending) cancelEnding(); else closeVod();
+                    }
+                    swallowUp = k;
+                    return true;
+                }
+                if (vod.isTimelineFocused() && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                    long step = ev.getRepeatCount() >= 9 ? 80000 : ev.getRepeatCount() >= 4 ? 40000 : 10000;
+                    vod.preview(k == KeyEvent.KEYCODE_DPAD_LEFT ? -step : step);
+                    return true;
+                }
+                if (k == KeyEvent.KEYCODE_MEDIA_PLAY && !ending) { player.play(); closeVod(); return true; }
+                if ((k == KeyEvent.KEYCODE_MEDIA_PAUSE || k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) && !ending) {
+                    if (k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && !player.getPlayWhenReady()) {
+                        player.play(); closeVod();
+                    } else { player.pause(); showVod(); }
+                    return true;
+                }
+                if (vod.getVisibility() != View.VISIBLE) {
+                    if (ok) {
+                        player.pause();
+                        showVod();
+                        swallowUp = k;
+                        return true;
+                    }
+                    switch (k) {
+                        case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_MEDIA_REWIND:
+                            seekBy(-10000); return true;
+                        case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+                            seekBy(10000); return true;
+                        case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_DOWN:
+                        case KeyEvent.KEYCODE_INFO: case KeyEvent.KEYCODE_MENU:
+                            showVod(); return true;
+                    }
                 }
             }
         }
@@ -389,12 +487,89 @@ public class VideoActivity extends Activity {
     }
 
     private void seekBy(long ms) {
+        if (!player.isCurrentMediaItemSeekable()) return;
         long dur = player.getDuration();
         long pos = player.getCurrentPosition() + ms;
         if (pos < 0) pos = 0;
         if (dur != C.TIME_UNSET && pos > dur - 1000) pos = Math.max(0, dur - 1000);
         player.seekTo(pos);
-        view.showController();
+        showVod();
+    }
+
+    private void closeVod() {
+        if (vod == null) return;
+        ending = false;
+        countdown = null;
+        restoreVideo();
+        vod.clear();
+        view.requestFocus();
+    }
+
+    private void showVod() {
+        infoBox.setVisibility(View.GONE);
+        PlayQueue.Entry entry = queue.get(idx);
+        vod.showPlayback(entry, this::closeVod, entry.seriesId == null ? null : this::listEpisodes);
+    }
+
+    private boolean nextInSeason() {
+        PlayQueue.Entry entry = queue.get(idx);
+        return entry.season != null && idx + 1 < queue.size() && entry.season.equals(queue.get(idx + 1).season);
+    }
+
+    private void showEnd(boolean finished) {
+        PlayQueue.Entry current = queue.get(idx);
+        if (current.season == null || current.seriesName == null) { if (finished) finish(); return; }
+        PlayQueue.Entry next = idx + 1 < queue.size() ? queue.get(idx + 1) : null;
+        boolean seasonEnd = !nextInSeason();
+        if (!finished && seasonEnd) return;
+        infoBox.setVisibility(View.GONE);
+        ending = true;
+        TextView button = vod.showEnd(current, next, seasonEnd, () -> playIndex(idx + 1),
+                this::cancelEnding, this::listEpisodes);
+        countdown = !finished && !seasonEnd ? button : null;
+        if (countdown != null) showCreditsPreview();
+        else restoreVideo();
+    }
+
+    private void showCreditsPreview() {
+        FrameLayout root = (FrameLayout) view.getParent();
+        int width = Math.min(root.getWidth() / 4, Ui.dp(this, 240));
+        if (width < Ui.dp(this, 112)) return;
+        FrameLayout.LayoutParams panel = Ui.flp(width, width * 9 / 16, android.view.Gravity.TOP | android.view.Gravity.END);
+        panel.topMargin = Ui.dp(this, 32);
+        panel.rightMargin = Ui.dp(this, 44);
+        creditsPreview = true;
+        videoDescendants = view.getDescendantFocusability();
+        videoFocusable = view.isFocusable();
+        view.setLayoutParams(panel);
+        view.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        view.setFocusable(false);
+        view.setTranslationZ(Ui.dp(this, 1));
+    }
+
+    private void restoreVideo() {
+        if (!creditsPreview) return;
+        view.setTranslationZ(0);
+        view.setLayoutParams(new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        view.setDescendantFocusability(videoDescendants);
+        view.setFocusable(videoFocusable);
+        creditsPreview = false;
+    }
+
+    private void cancelEnding() {
+        creditsChosen = true;
+        if (player.getPlaybackState() == Player.STATE_ENDED) { finish(); return; }
+        closeVod();
+    }
+
+    private void listEpisodes() {
+        List<String> labels = new ArrayList<>(queue.size());
+        for (PlayQueue.Entry entry : queue) labels.add(entry.subtitle + " · " + entry.title);
+        new android.app.AlertDialog.Builder(this).setTitle("Episódios")
+                .setSingleChoiceItems(labels.toArray(new String[0]), idx, (dialog, which) -> {
+                    dialog.dismiss();
+                    if (idx != which) playIndex(which);
+                }).show();
     }
 
     /** Guarda o ponto de filmes/episódios (Continuar assistindo). */
@@ -418,7 +593,10 @@ public class VideoActivity extends Activity {
         ui.removeCallbacks(expireTrial);
         super.onPause();
         saveProgress();
-        if (player != null) player.setPlayWhenReady(false);
+        if (player != null) {
+            resumeAfterPause = player.getPlayWhenReady();
+            player.pause();
+        }
     }
 
     @Override
@@ -432,7 +610,7 @@ public class VideoActivity extends Activity {
         immersive();
         if (player != null && player.getPlaybackState() != Player.STATE_IDLE) {
             if (live) player.seekToDefaultPosition();
-            player.setPlayWhenReady(true);
+            if (resumeAfterPause) player.play();
         }
     }
 
@@ -441,6 +619,7 @@ public class VideoActivity extends Activity {
         super.onDestroy();
         ui.removeCallbacksAndMessages(null);
         token++;
+        if (trackedEntry != null) telemetry.stopped(trackedEntry);
         if (player != null) { player.release(); player = null; }
     }
 }

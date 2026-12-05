@@ -62,6 +62,64 @@ public final class ChannelDialogs {
 
     // ------------------------------------------------------------ versões do canal
 
+    /** Emissora → região real → afiliada, com versões de qualidade agrupadas. */
+    static void affiliates(Activity a, Channels.Channel ch, OnPlay onPlay) {
+        java.util.Map<String, List<Channels.Variant>> regions = new java.util.LinkedHashMap<>();
+        for (Channels.Variant variant : ch.variants) {
+            String uf = variant.uf == null ? "" : variant.uf;
+            List<Channels.Variant> entries = regions.get(uf);
+            if (entries == null) {
+                entries = new ArrayList<>();
+                regions.put(uf, entries);
+            }
+            entries.add(variant);
+        }
+        List<String> states = new ArrayList<>(regions.keySet());
+        java.util.Collections.sort(states, (left, right) -> Channels.regionLabel(left).compareTo(Channels.regionLabel(right)));
+        String[] labels = new String[states.size()];
+        for (int i = 0; i < states.size(); i++) labels[i] = Channels.regionLabel(states.get(i));
+        new AlertDialog.Builder(a).setTitle(ch.name + " · Escolha a região")
+                .setItems(labels, (dialog, index) -> {
+                    String uf = states.get(index);
+                    affiliateChannels(a, ch, uf, regions.get(uf), onPlay);
+                }).show();
+    }
+
+    private static void affiliateChannels(Activity a, Channels.Channel ch, String uf,
+                                          List<Channels.Variant> variants, OnPlay onPlay) {
+        java.util.Map<String, Channels.Channel> matches = new java.util.LinkedHashMap<>();
+        for (Channels.Variant variant : variants) {
+            String name = Channels.cleanName(variant.item.name);
+            String key = Channels.identity(variant.item.name)[0];
+            Channels.Channel affiliate = matches.get(key);
+            if (affiliate == null) {
+                affiliate = new Channels.Channel(ch.key, name, ch.bucket, true);
+                affiliate.logo = ch.logo;
+                affiliate.number = ch.number;
+                matches.put(key, affiliate);
+            }
+            affiliate.variants.add(variant);
+        }
+        List<Channels.Channel> channels = new ArrayList<>(matches.values());
+        java.util.Collections.sort(channels, (left, right) -> left.name.compareToIgnoreCase(right.name));
+        Channels.Prefs prefs = Channels.prefs(a);
+        String preferred = prefs.channelQuality(ch.key);
+        if (preferred == null) preferred = prefs.quality();
+        final String quality = preferred;
+        String[] names = new String[channels.size()];
+        for (int i = 0; i < channels.size(); i++) {
+            Channels.Channel entry = channels.get(i);
+            String tag = Channels.pick(entry, uf, quality).quality;
+            names[i] = entry.name + (tag.isEmpty() ? "" : " · " + tag);
+        }
+        new AlertDialog.Builder(a).setTitle(ch.name + " · " + Channels.regionLabel(uf))
+                .setItems(names, (dialog, index) -> {
+                    Channels.Channel entry = channels.get(index);
+                    Item selected = Channels.asItem(entry, Channels.pick(entry, uf, quality));
+                    onPlay.play(selected);
+                }).setNegativeButton("Regiões", (dialog, index) -> affiliates(a, ch, onPlay)).show();
+    }
+
     /** Região e qualidade num só lugar; escolher uma qualidade já toca o canal. */
     public static void versions(Activity a, Channels.Channel ch, Runnable changed, OnPlay onPlay) {
         LinearLayout panel = panel(a);

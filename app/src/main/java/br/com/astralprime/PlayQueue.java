@@ -12,6 +12,8 @@ public final class PlayQueue {
         public final String type, id, ext, title, subtitle;
         public String image;      // logo do canal / capa
         public String num;        // número do canal
+        public String plot, season, seriesName;
+        public int genreMask;
         public String seriesId;   // episódio: série a que pertence
         public long startPosMs;   // retomar de onde parou
         public String channelKey; // canal agrupado: permite trocar de versão se esta falhar

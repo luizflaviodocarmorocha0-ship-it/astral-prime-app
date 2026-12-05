@@ -1,17 +1,22 @@
 plugins {
     id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
 }
 
 android {
     namespace 'br.com.astralprime'
     compileSdk 34
+    buildFeatures {
+        compose true
+    }
 
     defaultConfig {
         applicationId "br.com.astralprime"
         minSdk 22
         targetSdk 34
-        versionCode 16
-        versionName "3.5.6"
+        versionCode 18
+        versionName "3.6.1-dev"
     }
 
     buildTypes {
@@ -37,7 +42,17 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
 dependencies {
+    implementation 'androidx.activity:activity-compose:1.9.3'
+    implementation 'androidx.compose.foundation:foundation:1.6.8'
+    implementation 'androidx.tv:tv-material:1.0.1'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.7.0'
     // v2.0: app nativo de TV (sem WebView). Player nativo Media3/ExoPlayer + listas com RecyclerView.
     def media3 = '1.4.1'
     implementation "androidx.media3:media3-exoplayer:$media3"

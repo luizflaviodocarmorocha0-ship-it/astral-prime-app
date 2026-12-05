@@ -466,7 +466,10 @@ public final class Channels {
 
     /** Cartão/entrada pronto para tocar: a versão escolhida com nome, número e logo do canal. */
     public static Item asItem(Context c, Channel ch) {
-        Variant v = pick(c, ch);
+        return asItem(ch, pick(c, ch));
+    }
+
+    static Item asItem(Channel ch, Variant v) {
         Item it = new Item();
         it.type = "live";
         it.id = v.item.id;

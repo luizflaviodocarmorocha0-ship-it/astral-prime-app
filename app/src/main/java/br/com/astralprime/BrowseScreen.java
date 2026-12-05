@@ -27,16 +27,13 @@ public class BrowseScreen implements Screen {
     private final LinearLayout root;
     private final LinearLayout chips;
     private final HorizontalScrollView chipScroll;
-    private final LinearLayout genreChips;
     private final Hero hero;
     private final Rows rows;
     private final ProgressBar progress;
     private final TextView status;
     private Catalog.Section section;
-    private final Map<String, String> categoryOfItem = new java.util.HashMap<>();
+    private final Map<String, String> categoryOfItem = new java.util.concurrent.ConcurrentHashMap<>();
     private Catalog.Platform platform;
-    private int selectedGenre = -1;
-    private List<Item> top10 = new ArrayList<>();
     private boolean loaded, loading;
     private volatile int token;
     private final java.util.concurrent.ExecutorService shelves=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -58,17 +55,6 @@ public class BrowseScreen implements Screen {
         chipScroll.addView(chips);
         root.addView(chipScroll, Ui.lp(Ui.MATCH, Ui.WRAP));
         if (HOME.equals(mode)) chipScroll.setVisibility(View.GONE);
-        genreChips = Ui.row(a);
-        if (!HOME.equals(mode)) {
-            HorizontalScrollView genres = new HorizontalScrollView(a);
-            genres.setHorizontalScrollBarEnabled(false);
-            genres.addView(genreChips);
-            root.addView(genres, Ui.lp(Ui.MATCH, Ui.WRAP));
-            Ui.margins(genres, 0, Ui.dp(a, 8), 0, 0);
-            addGenreChip(-1, "Todos os gêneros");
-            for (int i = 0; i < Catalog.genreCount(); i++) addGenreChip(i, Catalog.genreLabel(i));
-        }
-
         FrameLayout heroBox = new FrameLayout(a);
         hero = HOME.equals(mode) ? new Hero(a) : null;
         if (hero != null) heroBox.addView(hero, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
@@ -119,12 +105,10 @@ public class BrowseScreen implements Screen {
             try {
                 Catalog.Section s = Catalog.load(mode);
                 Catalog.markPlatforms(s);
-                List<Item> top = Catalog.top(s, 10);
                 a.runOnUiThread(() -> {
                     if (t != token || a.isFinishing()) return;
                     loading = false; loaded = true;
                     section = s;
-                    top10 = top;
                     progress.setVisibility(View.GONE);
                     buildChips();
                     showPlatform(null);
@@ -148,30 +132,15 @@ public class BrowseScreen implements Screen {
     private void addChip(String label, Catalog.Platform p) {
         String logo = p == null ? null : Logos.platform(p.label);
         View c = logo != null ? Ui.logoChip(a, logo, label, true) : Ui.chip(a, label);
-        c.setOnClickListener(v -> {
-            selectGenre(-1);
-            showPlatform(p);
-        });
+        c.setOnClickListener(v -> showPlatform(p));
         c.setTag(p);
-        chips.addView(c);
-    }
-
-    private void addGenreChip(int genre, String label) {
-        View chip = Ui.chip(a, label);
-        chip.setActivated(genre == selectedGenre);
-        chip.setOnClickListener(v -> {
-            if (section == null) return;
-            if (genre == Catalog.EROTIC && !Store.adultUnlocked())
-                ParentalPin.unlock(a, () -> { selectGenre(genre); showPlatform(platform); });
-            else { selectGenre(genre); showPlatform(platform); }
+        c.setOnKeyListener((v, key, event) -> {
+            if (event.getAction() != android.view.KeyEvent.ACTION_DOWN) return false;
+            if (key != android.view.KeyEvent.KEYCODE_DPAD_DOWN || rows.rowCount() == 0) return false;
+            rows.focusFirst();
+            return true;
         });
-        chip.setTag(genre);
-        genreChips.addView(chip);
-    }
-
-    private void selectGenre(int genre) {
-        selectedGenre = genre;
-        for (int i = 0; i < genreChips.getChildCount(); i++) genreChips.getChildAt(i).setActivated(i == genre + 1);
+        chips.addView(c);
     }
 
     private void showPlatform(Catalog.Platform p) {
@@ -179,7 +148,6 @@ public class BrowseScreen implements Screen {
         for (int i = 0; i < chips.getChildCount(); i++) chips.getChildAt(i).setActivated(chips.getChildAt(i).getTag() == p);
         applyTheme(PlatformTheme.of(p == null ? null : p.label));
         status.setVisibility(View.GONE);
-        if (selectedGenre >= 0) { showGenreAsync(p, selectedGenre); return; }
         if (p != null) { showImmersiveAsync(p); return; }
         final int task = ++token;
         final boolean unlocked = Store.adultUnlocked();
@@ -194,66 +162,15 @@ public class BrowseScreen implements Screen {
         });
     }
 
-    private void showGenreAsync(Catalog.Platform platform, int genre) {
-        final int task = ++token;
-        final boolean unlocked = Store.adultUnlocked();
-        progress.setVisibility(View.VISIBLE);
-        rows.setRows(java.util.Collections.emptyList());
-        shelves.execute(() -> {
-            if (task != token) return;
-            List<Item> matches = Catalog.filterGenre(section, platform, genre, unlocked);
-            List<Rows.Row> result = matches.isEmpty() ? java.util.Collections.emptyList()
-                    : java.util.Collections.singletonList(new Rows.Row(Catalog.genreLabel(genre), matches, false));
-            a.runOnUiThread(() -> { if (task == token && !a.isFinishing()) bindImmersive(result); });
-            if (genre != Catalog.EROTIC && task == token && !genreWorker.isShutdown())
-                genreWorker.execute(() -> enrichGenres(platform, task, null));
-        });
-    }
-
     private List<Rows.Row> buildAll(boolean unlocked) {
-        List<Rows.Row> list = new ArrayList<>();
-        {
-            List<Item> cont = continueFor(mode);
-            if (!cont.isEmpty()) list.add(new Rows.Row("Continuar assistindo", cont, false));
-            if (!top10.isEmpty()) list.add(new Rows.Row("Top 10 " + ("series".equals(mode) ? "séries" : "filmes"), top10, false).ranked());
-            List<Item> fav = Store.favorites(a, mode);
-            if (!fav.isEmpty()) list.add(new Rows.Row("Minha lista", fav, false));
+        List<Rows.Row> list = genreRows(Catalog.itemsOf(section, null), null, unlocked);
+        for (Category category : section.categories) {
+            if (!Catalog.isSecondaryCategory(category.name)
+                    && !(Catalog.isSubtitled(category.name) && Catalog.platformOf(category.name) == null)) continue;
+            list.add(new Rows.Row(Hero.clean(category.name), section.items(category.id), false).subtitled());
         }
-        list.addAll(genreRows(Catalog.itemsOf(section, null)));
-        LinkedHashMap<String, List<Item>> r = Catalog.rows(section, null, unlocked);
-        List<Item> releases = new ArrayList<>();
-        List<Item> more = new ArrayList<>();
-        java.util.Set<String> adultCategories = new java.util.HashSet<>();
-        for (Category category : section.adult) adultCategories.add(category.name);
-        for (Map.Entry<String, List<Item>> e : r.entrySet()) {
-            if (Catalog.isSubtitled(e.getKey())) {
-                String logo = Logos.platform(Catalog.platformOf(e.getKey()));
-                list.add(new Rows.Row(Hero.clean(e.getKey()), e.getValue(), false).logo(logo).subtitled());
-                continue;
-            }
-            if (e.getValue().size() == 1 && !adultCategories.contains(e.getKey())) {
-                (Ui.norm(e.getKey()).contains("lancament") ? releases : more).addAll(e.getValue());
-                continue;
-            }
-            String logo = Logos.platform(Catalog.platformOf(e.getKey()));
-            list.add(new Rows.Row(logo != null ? stripPlatform(Hero.clean(e.getKey())) : Hero.clean(e.getKey()), e.getValue(), false).logo(logo));
-        }
-        if (!releases.isEmpty()) {
-            int i = 0;
-            while (i < list.size() && !Ui.norm(list.get(i).title).contains("lancament")) i++;
-            if (i < list.size()) {
-                Rows.Row existing = list.remove(i);
-                releases.addAll(existing.items);
-            }
-            list.add(i, new Rows.Row("Lançamentos", releases, false));
-        }
-        if (!more.isEmpty()) {
-            if (more.size() == 1 && !list.isEmpty()) {
-                Item item = more.get(0);
-                list.add(new Rows.Row("Mais títulos", Catalog.withCompanions(more, section.all, item), false));
-            } else list.add(new Rows.Row("Mais títulos", more, false));
-        }
-        java.util.Collections.sort(list, (left, right) -> Boolean.compare(left.subtitled, right.subtitled));
+        java.util.Collections.sort(list, (left, right) ->
+                Boolean.compare(Catalog.isSubtitled(left.title), Catalog.isSubtitled(right.title)));
         return list;
     }
 
@@ -311,14 +228,15 @@ public class BrowseScreen implements Screen {
         Rows.Row newRow = fresh.isEmpty() ? null : new Rows.Row(t.newLabel, fresh, false);
         if ("Netflix".equals(p.label)) { if (newRow != null) list.add(newRow); if (topRow != null) list.add(topRow); }
         else { if (topRow != null) list.add(topRow); if (newRow != null) list.add(newRow); }
-        list.addAll(genreRows(all));
+        list.addAll(genreRows(all, p, Store.adultUnlocked()));
         List<Item> sparse = new ArrayList<>();
         for (Category c : section.categories) {
             if (!p.matches(c.name)) continue;
             String name = stripPlatform(Hero.clean(c.name));
             if ("Destaques".equals(name)) name = series ? "Séries em destaque" : "Filmes em destaque";
             List<Item> items = section.items(c.id);
-            if (Catalog.isSubtitled(c.name)) list.add(new Rows.Row(name, preview(items), false).subtitled());
+            if (Catalog.isSubtitled(c.name) || Catalog.isSecondaryCategory(c.name))
+                list.add(new Rows.Row(name, preview(items), false).subtitled());
             else if (items.size() == 1) sparse.addAll(items);
             else list.add(new Rows.Row(name, preview(items), false));
         }
@@ -327,10 +245,17 @@ public class BrowseScreen implements Screen {
         return list;
     }
 
-    private List<Rows.Row> genreRows(List<Item> items) {
+    private List<Rows.Row> genreRows(List<Item> items, Catalog.Platform platform, boolean unlocked) {
         List<Rows.Row> list = new ArrayList<>();
-        for (Map.Entry<String, List<Item>> entry : Catalog.byGenre(section, items).entrySet())
-            list.add(new Rows.Row(entry.getKey(), entry.getValue(), false));
+        Map<String, List<Item>> groups = Catalog.byGenre(section, items);
+        for (int i = 0; i < Catalog.genreCount(); i++) {
+            if (i == Catalog.EROTIC && !unlocked) continue;
+            String label = Catalog.genreLabel(i);
+            List<Item> group = i == Catalog.EROTIC ? Catalog.filterGenre(section, platform, i, true)
+                    : groups.get(label);
+            if (group == null) group = java.util.Collections.emptyList();
+            list.add(new Rows.Row(label, group, false).genre());
+        }
         return list;
     }
 
@@ -370,37 +295,17 @@ public class BrowseScreen implements Screen {
 
     private void publishGenres(Catalog.Platform platform, int task, List<Rows.Row> initial, List<Item> all) {
         if (task != token) return;
-        if (initial == null) {
-            a.runOnUiThread(() -> {
-                if (task != token || selectedGenre < 0 || a.isFinishing()) return;
-                if (platform != null) platformRows.remove(platform.label);
-                if (rows.rowCount() > 0 || selectedGenre == Catalog.EROTIC) return;
-                showEnrichedGenre(platform, selectedGenre, task);
-            });
-            return;
+        Map<String, Rows.Row> fresh = new java.util.HashMap<>();
+        for (Rows.Row row : genreRows(all, platform, Store.adultUnlocked())) fresh.put(row.title, row);
+        List<Rows.Row> updated = new ArrayList<>();
+        for (Rows.Row row : initial) {
+            Rows.Row replacement = row.genre ? fresh.get(row.title) : null;
+            updated.add(replacement == null ? row : replacement);
         }
-        List<Rows.Row> additions = genreRows(all);
-        java.util.Set<String> titles = new java.util.HashSet<>();
-        List<Rows.Row> updated = new ArrayList<>(initial);
-        for (Rows.Row row : initial) titles.add(row.title);
-        for (Rows.Row row : additions) if (titles.add(row.title)) updated.add(row);
-        if (updated.size() == initial.size()) return;
-        java.util.Collections.sort(updated, (left, right) -> Boolean.compare(left.subtitled, right.subtitled));
         a.runOnUiThread(() -> {
             if (task != token || a.isFinishing()) return;
             if (platform != null) platformRows.put(platform.label, updated);
-            rows.appendNewRows(additions);
-        });
-    }
-
-    private void showEnrichedGenre(Catalog.Platform platform, int genre, int task) {
-        shelves.execute(() -> {
-            List<Item> items = Catalog.filterGenre(section, platform, genre, false);
-            if (items.isEmpty()) return;
-            a.runOnUiThread(() -> {
-                if (task == token && rows.rowCount() == 0 && !a.isFinishing())
-                    bindImmersive(java.util.Collections.singletonList(new Rows.Row(Catalog.genreLabel(genre), items, false)));
-            });
+            rows.refreshGenres(fresh);
         });
     }
 
@@ -434,7 +339,10 @@ public class BrowseScreen implements Screen {
         List<Rows.Row> first = new ArrayList<>();
         List<Item> cont = continueFor(HOME);
         if (!cont.isEmpty()) first.add(new Rows.Row("Continuar assistindo", cont, false));
-        if (!first.isEmpty()) { rows.setRows(first); hero.show(first.get(0).items.get(0), null); }
+        if (!first.isEmpty() && rows.rowCount() == 0) {
+            rows.setRows(first);
+            hero.show(first.get(0).items.get(0), null);
+        }
         progress.setVisibility(first.isEmpty() ? View.VISIBLE : View.GONE);
         new Thread(() -> {
             List<Rows.Row> more = new ArrayList<>();
@@ -444,6 +352,9 @@ public class BrowseScreen implements Screen {
             try { series = Catalog.load("series"); Catalog.markPlatforms(series); } catch (Api.ApiException e) { err = e; }
             if (movies != null) { List<Item> top = Catalog.top(movies, 10); if (!top.isEmpty()) more.add(new Rows.Row("Top 10 filmes", top, false).ranked()); }
             if (series != null) { List<Item> top = Catalog.top(series, 10); if (!top.isEmpty()) more.add(new Rows.Row("Top 10 séries", top, false).ranked()); }
+            if (movies != null)
+                for (Map.Entry<String, List<Item>> collection : Catalog.movieCollections(movies).entrySet())
+                    more.add(new Rows.Row("Coletâneas de filmes · " + Hero.clean(collection.getKey()), collection.getValue(), false));
             try {
                 Channels.Lineup l = Channels.load(a);
                 List<Item> open = new ArrayList<>();
@@ -472,10 +383,9 @@ public class BrowseScreen implements Screen {
                 List<Rows.Row> all = new ArrayList<>(first);
                 all.addAll(more);
                 if (all.isEmpty()) { if (fe != null) a.handleApiError(fe, status); return; }
-                boolean hadFocus = rows.hasFocus();
-                rows.setRows(all);
-                if (first.isEmpty()) hero.show(all.get(0).items.get(0), categoryName(all.get(0).items.get(0)));
-                if (hadFocus) rows.focusFirst();
+                boolean firstLoad = rows.rowCount() == 0;
+                rows.updateHome(all);
+                if (firstLoad) hero.show(all.get(0).items.get(0), categoryName(all.get(0).items.get(0)));
             });
         }).start();
     }
@@ -489,7 +399,7 @@ public class BrowseScreen implements Screen {
             if (l.isEmpty()) continue;
             List<Item> slice = l.size() > 30 ? new ArrayList<>(l.subList(0, 30)) : l;
             for (Item it : slice) categoryOfItem.put(it.key(), c.name);
-            out.add(new Rows.Row(label, slice, false).logo(logo));
+            out.add(new Rows.Row(label + " · " + p.label, slice, false).logo(logo));
             return;
         }
     }
@@ -511,10 +421,6 @@ public class BrowseScreen implements Screen {
     public boolean onBack() {
         View f = a.getCurrentFocus();
         if (f != null && HomeActivity.isInside(f, rows) && chipScroll.getVisibility() == View.VISIBLE && chips.getChildCount() > 0) {
-            if (selectedGenre >= 0) {
-                genreChips.getChildAt(selectedGenre + 1).requestFocus();
-                return true;
-            }
             for (int i = 0; i < chips.getChildCount(); i++) if (chips.getChildAt(i).isActivated()) { chips.getChildAt(i).requestFocus(); return true; }
             chips.getChildAt(0).requestFocus();
             return true;
