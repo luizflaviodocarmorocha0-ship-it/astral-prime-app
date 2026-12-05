@@ -27,6 +27,8 @@ public final class Catalog {
         public final Map<String, String> categoryName = new HashMap<>();
         final Map<String,List<Item>> rankings=new java.util.concurrent.ConcurrentHashMap<>();
         final Map<String,List<Item>> platformItems=new java.util.concurrent.ConcurrentHashMap<>();
+        final Map<String, Integer> detailGenres = new java.util.concurrent.ConcurrentHashMap<>();
+        private Map<String, Integer> genresByTitle;
         private List<String> normalizedNames;
         Section(String type) { this.type = type; }
 
@@ -42,6 +44,25 @@ public final class Catalog {
                 normalizedNames = names;
             }
             return normalizedNames;
+        }
+
+        synchronized Map<String, Integer> genresByTitle() {
+            if (genresByTitle != null) return genresByTitle;
+            Map<String, Integer> index = new HashMap<>();
+            for (Category category : categories) {
+                int categoryGenres = genreMask(category.name);
+                for (Item item : items(category.id)) {
+                    int evidence = categoryGenres | genreMask(item.genre);
+                    if (evidence == 0 || year(item) == 0) continue;
+                    String key = normalizedTitle(item);
+                    if (key.isEmpty()) continue;
+                    key += ":" + year(item);
+                    Integer current = index.get(key);
+                    index.put(key, current == null ? evidence : current | evidence);
+                }
+            }
+            genresByTitle = index;
+            return index;
         }
     }
 
@@ -340,34 +361,59 @@ public final class Catalog {
             {"drama", "drama"},
             {"terror|horror", "terror"},
             {"comedia|comedy", "comédia"},
-            {"acao|action", "ação"},
+            {"\\bacao\\b|\\baction\\b", "ação"},
             {"suspense|thriller", "suspense"},
             {"romance|romantic", "romance"},
             {"crime|policia", "crime"},
-            {"ficcao|sci-fi|science fiction", "ficção científica"},
+            {"ficcao|sci[- ]fi|science fiction", "ficção científica"},
             {"aventura|adventure", "aventura"},
             {"fantasia|fantasy", "fantasia"},
             {"misterio|mystery", "mistério"},
             {"guerra|war\\b", "guerra"},
-            {"anima", "animação"},
+            {"\\banimacao\\b|\\banimacoes\\b|\\banimation\\b", "animação"},
             {"document", "Documentários"},
             {"reality", "Reality shows"},
             {"familia|family", "Para assistir em família"},
     };
 
-    /**
-     * Prateleiras por gênero (Séries de drama, Filmes de terror, Novelas...) a partir do campo
-     * gênero que a origem envia. Só entram gêneros com pelo menos {@code min} títulos.
-     */
-    public static LinkedHashMap<String, List<Item>> byGenre(List<Item> items, String kind, int min) {
+    private static final Pattern[] GENRE_PATTERNS = new Pattern[GENRES.length];
+    static {
+        for (int i = 0; i < GENRES.length; i++) GENRE_PATTERNS[i] = Pattern.compile(GENRES[i][0]);
+    }
+
+    static int genreMask(String label) {
+        if (label == null || label.isEmpty()) return 0;
+        String normalized = Ui.norm(label);
+        int mask = 0;
+        for (int i = 0; i < GENRE_PATTERNS.length; i++)
+            if (GENRE_PATTERNS[i].matcher(normalized).find()) mask |= 1 << i;
+        return mask;
+    }
+
+    static int genresOf(Section section, Item item) {
+        int mask = genreMask(item.genre) | genreMask(section.categoryName.get(item.categoryId));
+        Integer detailed = section.detailGenres.get(item.key());
+        if (detailed != null) mask |= detailed;
+        if (mask != 0) return mask;
+        int year = year(item);
+        if (year == 0) return 0;
+        Integer related = section.genresByTitle().get(normalizedTitle(item) + ":" + year);
+        return related == null ? 0 : related;
+    }
+
+    static LinkedHashMap<String, List<Item>> byGenre(Section section, List<Item> items, String kind) {
         LinkedHashMap<String, List<Item>> out = new LinkedHashMap<>();
-        for (String[] g : GENRES) {
-            Pattern pt = Pattern.compile(g[0]);
-            List<Item> l = new ArrayList<>();
-            for (Item it : items) if (it.genre != null && pt.matcher(Ui.norm(it.genre)).find()) l.add(it);
-            if (l.size() < min) continue;
-            String label = Character.isUpperCase(g[1].charAt(0)) ? g[1] : kind + " de " + g[1];
-            out.put(label, l.size() > 40 ? new ArrayList<>(l.subList(0, 40)) : l);
+        List<List<Item>> groups = new ArrayList<>();
+        for (String[] genre : GENRES) groups.add(new ArrayList<>());
+        for (Item item : items) {
+            int mask = genresOf(section, item);
+            for (int i = 0; i < groups.size(); i++)
+                if ((mask & (1 << i)) != 0 && groups.get(i).size() < 40) groups.get(i).add(item);
+        }
+        for (int i = 0; i < groups.size(); i++) {
+            if (groups.get(i).isEmpty()) continue;
+            String label = GENRES[i][1];
+            out.put(Character.isUpperCase(label.charAt(0)) ? label : kind + " de " + label, groups.get(i));
         }
         return out;
     }

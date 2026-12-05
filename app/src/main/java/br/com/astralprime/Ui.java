@@ -100,10 +100,15 @@ public final class Ui {
 
     /** Chip com o logo da plataforma (Netflix, Max...): anel dourado no foco, fundo claro quando escolhido. */
     public static View logoChip(Context c, String asset, String label) {
+        return logoChip(c, asset, label, false);
+    }
+
+    static View logoChip(Context c, String asset, String label, boolean compact) {
         FrameLayout f = new FrameLayout(c);
         float r = dp(c, 9);
         f.setBackground(states(round(0xFF2A2452, r, GOLD, dp(c, 2)), round(0xFF3A3370, r, alpha(GOLD, 0.8f), dp(c, 2)), round(SURFACE2, r, STROKE, dp(c, 1))));
-        f.setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8));
+        int side = dp(c, compact ? 9 : 14);
+        f.setPadding(side, dp(c, compact ? 9 : 8), side, dp(c, compact ? 9 : 8));
         f.setFocusable(true);
         f.setClickable(true);
         f.setContentDescription(label);
@@ -115,7 +120,7 @@ public final class Ui {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 36));
         lp.rightMargin = dp(c, 8);
         f.setLayoutParams(lp);
-        f.setMinimumWidth(dp(c, 70));
+        f.setMinimumWidth(dp(c, compact ? 54 : 70));
         return f;
     }
 

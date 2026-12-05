@@ -319,7 +319,10 @@ public final class Api {
                         case "rating": it.rating = nextString(r); break;
                         case "num": it.num = nextString(r); break;
                         case "plot": it.plot = nextString(r); break;
-                        case "genre": it.genre = nextString(r); break;
+                        case "genre": case "genres":
+                            String genres = readGenreLabels(r);
+                            if (!genres.isEmpty()) it.genre = it.genre == null ? genres : it.genre + ", " + genres;
+                            break;
                         case "year": case "releaseDate": case "release_date":
                             String y = nextString(r); if (y != null && y.length() >= 4 && it.year == null) it.year = y.substring(0, 4); break;
                         case "backdrop_path":
@@ -465,6 +468,34 @@ public final class Api {
         if (t == JsonToken.BOOLEAN) return String.valueOf(r.nextBoolean());
         r.skipValue();
         return null;
+    }
+
+    private static String readGenreLabels(JsonReader reader) throws java.io.IOException {
+        if (reader.peek() == JsonToken.BEGIN_ARRAY) {
+            StringBuilder labels = new StringBuilder();
+            reader.beginArray();
+            while (reader.hasNext()) {
+                String label = readGenreLabels(reader);
+                if (!label.isEmpty()) labels.append(label).append(", ");
+            }
+            reader.endArray();
+            return labels.toString();
+        }
+        if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+            String label = "";
+            reader.beginObject();
+            while (reader.hasNext()) {
+                String field = reader.nextName();
+                if (("name".equals(field) || "label".equals(field)) && reader.peek() == JsonToken.STRING)
+                    label = reader.nextString();
+                else reader.skipValue();
+            }
+            reader.endObject();
+            return label;
+        }
+        if (reader.peek() == JsonToken.STRING) return reader.nextString();
+        reader.skipValue();
+        return "";
     }
 
     /** /api/info — detalhes de filme (vod_info), série (series_info) ou EPG curto do canal. */

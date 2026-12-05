@@ -48,6 +48,7 @@ public class Rows extends RecyclerView {
     private Listener listener;
     private final Adapter adapter = new Adapter();
     private PlatformTheme theme = PlatformTheme.ASTRAL;
+    private boolean compact;
 
     public Rows(Context c) {
         super(c);
@@ -67,6 +68,7 @@ public class Rows extends RecyclerView {
     }
 
     public void setListener(Listener l) { listener = l; }
+    void setCompact(boolean compact) { this.compact = compact; }
 
     /** Troca o visual dos cartões (cantos, foco, Top 10) e recria as prateleiras com ele. */
     public void setTheme(PlatformTheme t) {
@@ -87,6 +89,14 @@ public class Rows extends RecyclerView {
     }
 
     public int rowCount() { return rows.size(); }
+
+    void appendNewRows(List<Row> additions) {
+        java.util.Set<String> titles = new java.util.HashSet<>();
+        for (Row row : rows) titles.add(row.title);
+        int start = rows.size();
+        for (Row row : additions) if (!row.items.isEmpty() && titles.add(row.title)) rows.add(row);
+        if (rows.size() > start) adapter.notifyItemRangeInserted(start, rows.size() - start);
+    }
 
     /** Foca o primeiro cartão da primeira linha (ou da linha lembrada). */
     public void focusFirst() {
@@ -177,7 +187,7 @@ public class Rows extends RecyclerView {
         public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             Context c = parent.getContext();
             boolean wide = viewType == 1, ranked = viewType == 3;
-            float sc = wide ? 1f : theme.scale;
+            float sc = wide ? 1f : compact ? 0.78f : theme.scale;
             int w = Ui.dp(c, (wide ? 176 : 118) * sc), h = Ui.dp(c, (wide ? 100 : 177) * sc);
             FrameLayout outer = null;
             TextView rank = null;
@@ -185,7 +195,7 @@ public class Rows extends RecyclerView {
             if (ranked) {
                 // Top 10: número vazado à esquerda e o pôster por cima da borda dele.
                 outer = new FrameLayout(c);
-                RecyclerView.LayoutParams op = new RecyclerView.LayoutParams(w + Ui.dp(c, 62), h);
+                RecyclerView.LayoutParams op = new RecyclerView.LayoutParams(w + Ui.dp(c, compact ? 27 : 62), h);
                 op.rightMargin = Ui.dp(c, 8);
                 outer.setLayoutParams(op);
                 outer.setFocusable(true);
@@ -193,7 +203,7 @@ public class Rows extends RecyclerView {
                 outer.setClipChildren(false);
                 rank = new Ui.OutlineText(c, theme.rankStroke, theme.isDefault() ? Ui.BG : theme.rankFill);
                 rank.setTypeface(Ui.DISPLAY);
-                rank.setTextSize(118 * sc);
+                rank.setTextSize((compact ? 62 : 118) * sc);
                 rank.setIncludeFontPadding(false);
                 rank.setGravity(Gravity.BOTTOM | Gravity.START);
                 rank.setLetterSpacing(-0.08f);
@@ -205,7 +215,7 @@ public class Rows extends RecyclerView {
                 card.setDuplicateParentStateEnabled(true);
             } else {
                 RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(w, h);
-                lp.rightMargin = Ui.dp(c, 12);
+                lp.rightMargin = Ui.dp(c, compact ? 9 : 12);
                 card.setLayoutParams(lp);
                 card.setFocusable(true);
                 card.setClickable(true);
@@ -245,7 +255,7 @@ public class Rows extends RecyclerView {
             badge.setBackground(Ui.round(0xCC0A0918, Ui.dp(c, 4)));
             int bp = Ui.dp(c, 3);
             badge.setPadding(Ui.dp(c, 5), bp, Ui.dp(c, 5), bp);
-            FrameLayout.LayoutParams blp = Ui.flp(Ui.WRAP, Ui.dp(c, 18), Gravity.TOP | Gravity.START);
+            FrameLayout.LayoutParams blp = Ui.flp(Ui.WRAP, Ui.dp(c, compact ? 15 : 18), Gravity.TOP | Gravity.START);
             blp.setMargins(Ui.dp(c, 5), Ui.dp(c, 5), 0, 0);
             card.addView(badge, blp);
 
@@ -277,7 +287,7 @@ public class Rows extends RecyclerView {
             h.badge.setVisibility(it.badge == null ? View.GONE : View.VISIBLE);
             if (it.badge != null) ImageLoader.load(h.badge, it.badge, Ui.dp(c, 60), android.R.color.transparent, true);
             h.label.setText(wide ? name : (it.image == null ? name : ""));
-            ImageLoader.load(h.image, it.image, Ui.dp(c, wide ? 120 : 118 * theme.scale), R.drawable.placeholder_poster, wide);
+            ImageLoader.load(h.image, it.image, Ui.dp(c, wide ? 120 : compact ? 94 : 118 * theme.scale), R.drawable.placeholder_poster, wide);
             if (it.progress >= 0f) {
                 h.barTrack.setVisibility(View.VISIBLE);
                 h.barTrack.post(() -> {
