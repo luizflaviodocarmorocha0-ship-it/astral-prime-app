@@ -323,9 +323,6 @@ public final class ChannelDialogs {
                 .show();
     }
 
-    public static void pin(Activity a, Runnable ok) {
-        ParentalPin.unlock(a, ok);
-    }
 
     /** Linha que quebra os chips quando não cabem (regiões). */
     static final class FlowRow extends LinearLayout {

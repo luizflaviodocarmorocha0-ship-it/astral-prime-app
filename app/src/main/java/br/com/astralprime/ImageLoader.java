@@ -51,6 +51,12 @@ public final class ImageLoader {
     }
 
     static void load(ImageView view, String rawUrl, int targetW, int placeholder, boolean alpha, ArtworkLoaded callback) {
+        load(view, rawUrl, null, targetW, placeholder, alpha, callback);
+    }
+
+    static void load(ImageView view, String rawUrl, String fallbackUrl, int targetW, int placeholder,
+                     boolean alpha, ArtworkLoaded callback) {
+        if (rawUrl == null) rawUrl = fallbackUrl;
         int decodeWidth = DevicePerformance.isEconomy(view.getContext()) ? Math.min(targetW, 480) : targetW;
         final String url = rawUrl != null && rawUrl.startsWith(ASSET) ? rawUrl : Api.abs(rawUrl);
         final android.content.res.AssetManager assets = view.getContext().getAssets();
@@ -58,6 +64,7 @@ public final class ImageLoader {
         else view.clearColorFilter();
         view.setTag(R.id.img_url, url);
         if (url == null) { view.setImageResource(placeholder); return; }
+        final String fallback = java.util.Objects.equals(rawUrl, fallbackUrl) ? null : fallbackUrl;
         final String key = cacheKey(url,decodeWidth,alpha);
         final android.content.Context context=view.getContext().getApplicationContext();
         Bitmap hit = cache.get(key);
@@ -66,7 +73,12 @@ public final class ImageLoader {
         pool.execute(() -> {
             if (!url.equals(view.getTag(R.id.img_url))) return; // a célula já foi reciclada
             Bitmap b = url.startsWith(ASSET) ? asset(assets, url.substring(ASSET.length()), decodeWidth) : fetch(context,url, decodeWidth, alpha);
-            if (b == null) return;
+            if (b == null) {
+                if (fallback != null) main.post(() -> {
+                    if (url.equals(view.getTag(R.id.img_url))) load(view, fallback, targetW, placeholder, alpha, callback);
+                });
+                return;
+            }
             cache.put(key, b);
             main.post(() -> {
                 if(url.equals(view.getTag(R.id.img_url))){

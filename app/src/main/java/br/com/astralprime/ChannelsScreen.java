@@ -56,6 +56,7 @@ public class ChannelsScreen implements Screen {
     private int rememberedRegion;
     private List<Channels.Channel> shown = new ArrayList<>();
     private Runnable pendingSelect;
+    private boolean requestingAdultPin;
     private boolean loading;
     private int token;
 
@@ -74,11 +75,11 @@ public class ChannelsScreen implements Screen {
         catPane = Ui.column(a);
         TextView heading = Ui.display(a, "Canais", 27);
         catPane.addView(heading, Ui.lp(Ui.MATCH, Ui.dp(a, 32)));
-        body.addView(catPane, Ui.lp(Ui.dp(a, 166), Ui.MATCH));
+        body.addView(catPane, Ui.lp(Ui.dp(a, 178), Ui.MATCH));
         catScroll = new ScrollView(a);
         catScroll.setVerticalScrollBarEnabled(false);
         cats = Ui.column(a);
-        cats.setPadding(0, 0, Ui.dp(a, 6), Ui.dp(a, 2));
+        cats.setPadding(0, Ui.dp(a, 6), Ui.dp(a, 6), Ui.dp(a, 10));
         catScroll.addView(cats);
         catPane.addView(catScroll, Ui.lp(Ui.MATCH, 0, 1f));
         catScroll.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
@@ -166,8 +167,7 @@ public class ChannelsScreen implements Screen {
                     loading = false;
                     lineup = l;
                     progress.setVisibility(View.GONE);
-                    Channels.Prefs p = Channels.prefs(a);
-                    bucket = !p.favorites().isEmpty() ? FAV : firstBucket();
+                    bucket = channelsOf(FAV).isEmpty() ? firstBucket() : FAV;
                     buildCategories();
                     select(bucket, true);
                     maybeOpenLast();
@@ -228,15 +228,17 @@ public class ChannelsScreen implements Screen {
 
     private void fitCategoryRows() {
         int entries = cats.getChildCount();
-        int available = catScroll.getHeight() - cats.getPaddingBottom();
+        int available = catScroll.getHeight() - cats.getPaddingTop() - cats.getPaddingBottom();
         if (entries == 0 || available <= 0) return;
-        int gap = Ui.dp(a, 2);
-        int height = Math.max(Ui.dp(a, 29), Math.min(Ui.dp(a, 37), available / entries - gap));
+        int slot = available / entries;
+        int gap = Math.max(Ui.dp(a, 2), Math.min(Ui.dp(a, 8), slot - Ui.dp(a, 36)));
+        int height = Math.max(Ui.dp(a, 29), Math.min(Ui.dp(a, 44), slot - gap));
         for (int i = 0; i < entries; i++) {
             View row = cats.getChildAt(i);
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) row.getLayoutParams();
-            if (lp.height == height) continue;
+            if (lp.height == height && lp.bottomMargin == gap) continue;
             lp.height = height;
+            lp.bottomMargin = gap;
             row.setLayoutParams(lp);
         }
     }
@@ -256,37 +258,59 @@ public class ChannelsScreen implements Screen {
         TextView t = Ui.text(a, label, 14, Ui.TEXT, Ui.BOLD);
         t.setTextColor(Ui.textStates(Ui.TEXT, Ui.GOLD, Ui.TEXT));
         t.setDuplicateParentStateEnabled(true);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tp = Ui.lp(0, Ui.WRAP, 1f);
         tp.leftMargin = Ui.dp(a, 10);
         row.addView(t, tp);
-        row.addView(Ui.text(a, n, 12, Ui.MUTED, Ui.BOLD));
+        TextView total = Ui.text(a, n, 12, Ui.MUTED, Ui.BOLD);
+        total.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        total.setSingleLine(true);
+        LinearLayout.LayoutParams totalParams = Ui.lp(Ui.dp(a, 33), Ui.WRAP);
+        totalParams.leftMargin = Ui.dp(a, 7);
+        row.addView(total, totalParams);
         LinearLayout.LayoutParams lp = Ui.lp(Ui.MATCH, Ui.dp(a, 37));
         lp.bottomMargin = Ui.dp(a, 2);
         row.setOnFocusChangeListener((v, has) -> {
             ui.removeCallbacks(pendingSelect);
-            if (!has || id.equals(bucket) || Channels.ADULT.equals(id)) return;
+            if (!has || requestingAdultPin || id.equals(bucket) || Channels.ADULT.equals(id)) return;
             pendingSelect = () -> select(id, false);
             ui.postDelayed(pendingSelect, 220);
         });
         row.setOnClickListener(v -> {
             ui.removeCallbacks(pendingSelect);
             Runnable go = () -> { select(id, false); focusChannels(); };
-            if (Channels.ADULT.equals(id)) ChannelDialogs.pin(a, () -> { buildCategories(); go.run(); });
+            if (Channels.ADULT.equals(id)) openAdult();
             else go.run();
         });
         row.setOnKeyListener((v, code, ev) -> {
             if (ev.getAction() != KeyEvent.ACTION_DOWN || code != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
-            if (!id.equals(bucket)) { v.performClick(); return true; }
+            if (Channels.ADULT.equals(id) || !id.equals(bucket)) { v.performClick(); return true; }
             focusChannels();
             return true;
         });
         cats.addView(row, lp);
     }
 
+    private void openAdult() {
+        if (requestingAdultPin) return;
+        requestingAdultPin = true;
+        ParentalPin.unlock(a, () -> {
+            if (!root.isShown() || !Channels.prefs(a).showAdult()) return;
+            ui.removeCallbacks(pendingSelect);
+            Store.setAdultUnlocked(true);
+            select(Channels.ADULT, true);
+            androidx.core.view.OneShotPreDrawListener.add(channelList, () -> {
+                if (root.isShown() && Channels.ADULT.equals(bucket)) focusChannels();
+            });
+        }, () -> requestingAdultPin = false);
+    }
+
     private void select(String id, boolean force) {
         if (lineup == null) return;
         if (Channels.ADULT.equals(id) && !Store.adultUnlocked()) id = firstBucket();
         if (!force && id.equals(bucket)) return;
+        if (Channels.ADULT.equals(bucket) && !Channels.ADULT.equals(id)) Store.setAdultUnlocked(false);
         bucket = id;
         filter = null;
         network = null;
@@ -305,8 +329,10 @@ public class ChannelsScreen implements Screen {
         chips.removeAllViews();
         chipScroll.scrollTo(0,0);
         if ("abertos".equals(bucket)) { chipScroll.setVisibility(View.GONE); return; }
-        List<String> names = new ArrayList<>();
-        for (Channels.Channel ch : channelsOf(bucket)) for (String s : ch.serverCategories) if (!names.contains(s)) names.add(s);
+        java.util.Set<String> categories = new java.util.LinkedHashSet<>();
+        for (Channels.Channel ch : channelsOf(bucket)) for (String name : ch.serverCategories)
+            if (Channels.showCategoryFilter(bucket, name)) categories.add(name);
+        List<String> names = new ArrayList<>(categories);
         if (names.size() < 2 || FAV.equals(bucket) || RECENT.equals(bucket)) { chipScroll.setVisibility(View.GONE); return; }
         chipScroll.setVisibility(View.VISIBLE);
         addChip("Todos", null);
@@ -628,8 +654,15 @@ public class ChannelsScreen implements Screen {
         else adapter.notifyDataSetChanged();
     }
 
+    void onHide() {
+        ui.removeCallbacks(pendingSelect);
+        if (Channels.ADULT.equals(bucket)) select(firstBucket(), true);
+        preview.clear();
+    }
+
     @Override
     public void onDestroy() {
+        if (Channels.ADULT.equals(bucket)) Store.setAdultUnlocked(false);
         token++;
         ui.removeCallbacksAndMessages(null);
         preview.dispose();

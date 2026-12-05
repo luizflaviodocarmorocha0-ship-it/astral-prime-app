@@ -212,7 +212,8 @@ final class ChannelPreview extends LinearLayout {
         String name = selected == null ? String.valueOf(channel.getText()) : selected.name;
         monogram.setText(Logos.initials(name));
         monogram.setVisibility(VISIBLE);
-        ImageLoader.load(logo, fallbackLogo, dp(180), android.R.color.transparent, true,
+        ImageLoader.load(logo, fallbackLogo, Channels.fallbackLogo(selected == null ? null : selected.channelKey, name),
+                dp(180), android.R.color.transparent, true,
                 bitmap -> monogram.setVisibility(INVISIBLE));
     }
 

@@ -34,8 +34,11 @@ public class BrowseScreen implements Screen {
     private Catalog.Section section;
     private final Map<String, String> categoryOfItem = new java.util.concurrent.ConcurrentHashMap<>();
     private Catalog.Platform platform;
-    private boolean loaded, loading;
+    private boolean loaded, loading, homeLoading;
     private volatile int token;
+    private final List<List<Rows.Row>> homeSections = new ArrayList<>(java.util.Arrays.asList(
+            java.util.Collections.emptyList(), java.util.Collections.emptyList(), java.util.Collections.emptyList()));
+    private final java.util.concurrent.ExecutorService homeLoader = java.util.concurrent.Executors.newFixedThreadPool(2);
     private final java.util.concurrent.ExecutorService shelves=java.util.concurrent.Executors.newSingleThreadExecutor();
     private final java.util.concurrent.ExecutorService genreWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private final Map<String,List<Rows.Row>> platformRows=new java.util.concurrent.ConcurrentHashMap<>();
@@ -342,62 +345,112 @@ public class BrowseScreen implements Screen {
      * favoritos e uma prateleira por plataforma (Netflix, Max, Globoplay...).
      */
     private void buildHome() {
+        if (homeLoading) return;
+        homeLoading = true;
         final int t = ++token;
-        List<Rows.Row> first = new ArrayList<>();
+        List<Rows.Row> personal = new ArrayList<>();
         List<Item> cont = continueFor(HOME);
-        if (!cont.isEmpty()) first.add(new Rows.Row("Continuar assistindo", cont, false));
-        if (!first.isEmpty() && rows.rowCount() == 0) {
-            rows.setRows(first);
-            hero.show(first.get(0).items.get(0), null);
-        }
-        progress.setVisibility(first.isEmpty() ? View.VISIBLE : View.GONE);
-        new Thread(() -> {
-            List<Rows.Row> more = new ArrayList<>();
-            Api.ApiException err = null;
-            Catalog.Section movies = null, series = null;
-            try { movies = Catalog.load("movie"); Catalog.markPlatforms(movies); } catch (Api.ApiException e) { err = e; }
-            try { series = Catalog.load("series"); Catalog.markPlatforms(series); } catch (Api.ApiException e) { err = e; }
-            if (movies != null) { List<Item> top = Catalog.top(movies, 10); if (!top.isEmpty()) more.add(new Rows.Row("Top 10 filmes", top, false).ranked()); }
-            if (series != null) { List<Item> top = Catalog.top(series, 10); if (!top.isEmpty()) more.add(new Rows.Row("Top 10 séries", top, false).ranked()); }
-            more.addAll(first);
-            if (movies != null)
-                for (Map.Entry<String, List<Item>> collection : Catalog.movieCollections(movies).entrySet())
-                    more.add(new Rows.Row("Coletâneas de filmes · " + Hero.clean(collection.getKey()), collection.getValue(), false));
-            try {
-                Channels.Lineup l = Channels.load(a);
-                List<Item> open = new ArrayList<>();
-                for (Channels.Channel ch : l.bucket("abertos")) { open.add(Channels.asItem(a, ch)); if (open.size() >= 24) break; }
-                if (!open.isEmpty()) more.add(new Rows.Row("Canais abertos · " + Channels.regionLabel(Channels.effectiveRegion(a, l)), open, true));
-                List<Item> favLive = new ArrayList<>();
-                for (String k : Channels.prefs(a).favorites()) { Channels.Channel ch = l.byKey.get(k); if (ch != null && !Channels.ADULT.equals(ch.bucket)) favLive.add(Channels.asItem(a, ch)); }
-                if (!favLive.isEmpty()) more.add(new Rows.Row("Seus canais", favLive, true));
-                List<Item> sports = new ArrayList<>();
-                for (Channels.Channel ch : l.bucket("esportes")) { sports.add(Channels.asItem(a, ch)); if (sports.size() >= 16) break; }
-                if (!sports.isEmpty()) more.add(new Rows.Row("Esportes ao vivo", sports, true));
-            } catch (Api.ApiException e) { err = e; }
-            List<Item> favs = new ArrayList<>(Store.favorites(a, "movie"));
-            favs.addAll(Store.favorites(a, "series"));
-            if (!favs.isEmpty()) more.add(new Rows.Row("Minha lista", favs, false));
-            for (Catalog.Platform p : Catalog.PLATFORMS) {
-                String logo = Logos.platform(p.label);
-                if (logo == null) continue;
-                addPlatformRow(more, movies, p, logo, "Filmes");
-                addPlatformRow(more, series, p, logo, "Séries");
-            }
-            final Api.ApiException fe = err;
-            a.runOnUiThread(() -> {
-                if (t != token || a.isFinishing()) return;
-                progress.setVisibility(View.GONE);
-                List<Rows.Row> all = more;
-                if (all.isEmpty()) { if (fe != null) a.handleApiError(fe, status); return; }
-                boolean firstLoad = rows.rowCount() == 0;
-                rows.updateHome(all);
-                if (firstLoad || !rows.hasFocus()) {
-                    Item featured = all.get(0).items.get(0);
-                    hero.show(featured, categoryName(featured));
+        if (!cont.isEmpty()) personal.add(new Rows.Row("Continuar assistindo", cont, false));
+        List<Item> favs = new ArrayList<>(Store.favorites(a, "movie"));
+        favs.addAll(Store.favorites(a, "series"));
+        if (!favs.isEmpty()) personal.add(new Rows.Row("Minha lista", favs, false));
+
+        // Cada origem pode preencher a Home assim que ficar pronta.
+        int[] pending = {3};
+        Api.ApiException[] failure = {null};
+        if (!personal.isEmpty() && rows.rowCount() == 0) publishHome(personal);
+        progress.setVisibility(rows.rowCount() == 0 ? View.VISIBLE : View.GONE);
+        status.setVisibility(View.GONE);
+        for (int i = 0; i < homeSections.size(); i++) {
+            final int source = i;
+            homeLoader.execute(() -> {
+                List<Rows.Row> result = java.util.Collections.emptyList();
+                Api.ApiException problem = null;
+                try {
+                    result = source == 2 ? liveHomeRows() : vodHomeRows(source == 0 ? "movie" : "series");
+                } catch (Api.ApiException error) {
+                    problem = error;
                 }
+                List<Rows.Row> ready = result;
+                Api.ApiException error = problem;
+                a.runOnUiThread(() -> {
+                    if (t != token || a.isFinishing()) return;
+                    if (error != null && error.code == 401 && root.isShown()) {
+                        token++;
+                        homeLoading = false;
+                        progress.setVisibility(View.GONE);
+                        a.handleApiError(error, status);
+                        return;
+                    }
+                    if (error != null) failure[0] = error;
+                    if (error == null) homeSections.set(source, ready);
+                    pending[0]--;
+                    if (!ready.isEmpty() || pending[0] == 0) publishHome(personal);
+                    if (pending[0] == 0) {
+                        homeLoading = false;
+                        progress.setVisibility(View.GONE);
+                        if (rows.rowCount() == 0 && failure[0] != null) a.handleApiError(failure[0], status);
+                    }
+                });
             });
-        }).start();
+        }
+    }
+
+    private void publishHome(List<Rows.Row> personal) {
+        List<Rows.Row> list = new ArrayList<>();
+        for (List<Rows.Row> section : homeSections) for (Rows.Row row : section) if (row.ranked) list.add(row);
+        list.addAll(personal);
+        for (List<Rows.Row> section : homeSections) for (Rows.Row row : section) if (!row.ranked) list.add(row);
+        if (list.isEmpty()) return;
+        boolean firstLoad = rows.rowCount() == 0;
+        progress.setVisibility(View.GONE);
+        rows.updateHome(list);
+        if (firstLoad || !rows.hasFocus()) {
+            Item featured = list.get(0).items.get(0);
+            hero.show(featured, categoryName(featured));
+        }
+    }
+
+    private List<Rows.Row> vodHomeRows(String type) throws Api.ApiException {
+        Catalog.Section section = Catalog.load(type);
+        Catalog.markPlatforms(section);
+        boolean movies = "movie".equals(type);
+        String label = movies ? "Filmes" : "Séries";
+        List<Rows.Row> list = new ArrayList<>();
+        List<Item> top = Catalog.top(section, 10);
+        if (!top.isEmpty()) list.add(new Rows.Row(movies ? "Top 10 filmes" : "Top 10 séries", top, false).ranked());
+        if (movies)
+            for (Map.Entry<String, List<Item>> collection : Catalog.movieCollections(section).entrySet())
+                list.add(new Rows.Row("Coletâneas de filmes · " + Hero.clean(collection.getKey()), collection.getValue(), false));
+        for (Catalog.Platform platform : Catalog.PLATFORMS) {
+            String logo = Logos.platform(platform.label);
+            if (logo != null) addPlatformRow(list, section, platform, logo, label);
+        }
+        return list;
+    }
+
+    private List<Rows.Row> liveHomeRows() throws Api.ApiException {
+        Channels.Lineup lineup = Channels.load(a);
+        List<Rows.Row> list = new ArrayList<>();
+        List<Item> open = new ArrayList<>();
+        for (Channels.Channel channel : lineup.bucket("abertos")) {
+            open.add(Channels.asItem(a, channel));
+            if (open.size() == 24) break;
+        }
+        if (!open.isEmpty()) list.add(new Rows.Row("Canais abertos · " + Channels.regionLabel(Channels.effectiveRegion(a, lineup)), open, true));
+        List<Item> favorites = new ArrayList<>();
+        for (String key : Channels.prefs(a).favorites()) {
+            Channels.Channel channel = lineup.byKey.get(key);
+            if (channel != null && !Channels.ADULT.equals(channel.bucket)) favorites.add(Channels.asItem(a, channel));
+        }
+        if (!favorites.isEmpty()) list.add(new Rows.Row("Seus canais", favorites, true));
+        List<Item> sports = new ArrayList<>();
+        for (Channels.Channel channel : lineup.bucket("esportes")) {
+            sports.add(Channels.asItem(a, channel));
+            if (sports.size() == 16) break;
+        }
+        if (!sports.isEmpty()) list.add(new Rows.Row("Esportes ao vivo", sports, true));
+        return list;
     }
 
     /** Primeira categoria da plataforma nesta seção, como prateleira com o logo. */
@@ -445,5 +498,5 @@ public class BrowseScreen implements Screen {
         if (loaded && !rows.hasFocus()) showPlatform(platform);
     }
 
-    @Override public void onDestroy() { token++; shelves.shutdownNow(); genreWorker.shutdownNow(); platformRows.clear(); if (hero != null) hero.release(); }
+    @Override public void onDestroy() { token++; homeLoader.shutdownNow(); shelves.shutdownNow(); genreWorker.shutdownNow(); platformRows.clear(); if (hero != null) hero.release(); }
 }

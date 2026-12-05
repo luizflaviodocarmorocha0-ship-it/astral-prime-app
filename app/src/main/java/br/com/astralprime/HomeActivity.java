@@ -239,6 +239,7 @@ public class HomeActivity extends Activity {
     void show(int i) {
         if ((paymentOnly && !"account".equals(KEYS[i])) || i == current) return;
         if (current >= 0 && screens[current] instanceof AccountScreen) ((AccountScreen) screens[current]).onHide();
+        if (current >= 0 && screens[current] instanceof ChannelsScreen) ((ChannelsScreen) screens[current]).onHide();
         current = i;
         if (screens[i] == null) screens[i] = create(i);
         content.removeAllViews();

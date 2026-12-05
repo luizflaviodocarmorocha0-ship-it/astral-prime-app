@@ -73,7 +73,7 @@ final class ChannelListRow extends LinearLayout {
         icon.setBackground(Ui.round(ChannelCard.darker(Channels.bucket(channel.bucket).color), Ui.dp(getContext(), 8)));
         initials.setTextColor(Ui.GOLD);
         initials.setVisibility(View.VISIBLE);
-        ImageLoader.load(logo, channel.logo, Ui.dp(getContext(), 68), android.R.color.transparent, true,
+        ImageLoader.load(logo, channel.logo, Channels.fallbackLogo(channel.key, channel.name), Ui.dp(getContext(), 68), android.R.color.transparent, true,
                 bitmap -> initials.setVisibility(View.INVISIBLE));
         name.setText(channel.name);
         quality.setText(item.quality);

@@ -73,7 +73,6 @@ class LoginActivity : ComponentActivity() {
     private var busy by mutableStateOf(false)
     private var status by mutableStateOf("")
     private var catalogProgress by mutableStateOf<Int?>(null)
-    private var catalogRecovering by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,7 +88,7 @@ class LoginActivity : ComponentActivity() {
                     LoginScreen(user, password, busy, status, { user = it }, { password = it },
                         onLogin = ::login)
                 } else {
-                    CatalogLoadingScreen(progress, catalogRecovering)
+                    CatalogLoadingScreen(progress)
                 }
                 LaunchedEffect(Unit) {
                     withFrameNanos { }
@@ -115,7 +114,6 @@ class LoginActivity : ComponentActivity() {
         if (busy) return
         busy = true
         catalogProgress = null
-        catalogRecovering = false
         status = "Confirmando acesso…"
         lifecycleScope.launch {
             try {
@@ -144,7 +142,6 @@ class LoginActivity : ComponentActivity() {
                                 Api.setCatalogCacheAllowed(!it)
                             }
                         }
-                        if (!expired) throw error
                     }
                 }
                 startActivity(Intent(this@LoginActivity, HomeActivity::class.java).putExtra("open_account", expired))
@@ -178,23 +175,12 @@ class LoginActivity : ComponentActivity() {
             }
         }
         try {
-            var retryDelay = 1000L
-            while (true) {
-                try {
-                    runInterruptible(Dispatchers.IO) {
-                        CatalogWarmup.prepare(applicationContext) { percent ->
-                            runOnUiThread { confirmed = maxOf(confirmed, minOf(percent, 60)) }
-                        }
-                    }
-                    break
-                } catch (failure: Api.ApiException) {
-                    if (!CatalogWarmup.isRetryable(failure.code)) throw failure
-                    catalogRecovering = true
-                    delay(retryDelay)
-                    retryDelay = minOf(15000L, retryDelay * 2L)
+            val ready = runInterruptible(Dispatchers.IO) {
+                CatalogWarmup.prepare(applicationContext) { percent ->
+                    runOnUiThread { confirmed = maxOf(confirmed, minOf(percent, 60)) }
                 }
             }
-            catalogRecovering = false
+            if (!ready) return@coroutineScope
             confirmed = 100
             animation.join()
         } finally {
@@ -213,7 +199,7 @@ private val Panel = Color(0xFF19152D)
 private val Muted = Color(0xFFBAB5D4)
 
 @Composable
-private fun CatalogLoadingScreen(progress: Int, recovering: Boolean) {
+private fun CatalogLoadingScreen(progress: Int) {
     var dots by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -238,7 +224,6 @@ private fun CatalogLoadingScreen(progress: Int, recovering: Boolean) {
             }
             val stage = when {
                 progress == 100 -> "Catálogo pronto"
-                recovering -> "Retomando a conexão automaticamente"
                 progress >= 60 -> "2 de 3 catálogos prontos"
                 progress >= 30 -> "1 de 3 catálogos prontos"
                 else -> "Preparando filmes, séries e canais"

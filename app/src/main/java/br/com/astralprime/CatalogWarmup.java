@@ -18,7 +18,7 @@ final class CatalogWarmup {
     private static final int[] PERCENT = {0, 30, 60, 100};
     interface Progress { void update(int percent); }
 
-    static void prepare(Context context, Progress progress) throws Api.ApiException, InterruptedException {
+    static boolean prepare(Context context, Progress progress) throws Api.ApiException, InterruptedException {
         Context app = context.getApplicationContext();
         boolean economy = DevicePerformance.isEconomy(app);
         ExecutorService workers = Executors.newFixedThreadPool(economy ? 1 : 2);
@@ -26,6 +26,7 @@ final class CatalogWarmup {
         List<Future<Api.ApiException>> loads = new ArrayList<>();
         int coversPerType = economy ? 5 : 8;
         CountDownLatch leadingArtwork = new CountDownLatch(2 * coversPerType);
+        boolean finishInBackground = false;
         try {
             for (String type : new String[]{"movie", "series", "live"}) {
                 loads.add(completions.submit(() -> {
@@ -53,11 +54,14 @@ final class CatalogWarmup {
             }
             int ready = 0;
             Api.ApiException failure = null;
-            long deadline = SystemClock.elapsedRealtime() + (economy ? 55000L : 35000L);
+            long deadline = SystemClock.elapsedRealtime() + 5000L;
             for (int i = 0; i < loads.size(); i++) {
                 long remaining = Math.max(0, deadline - SystemClock.elapsedRealtime());
                 Future<Api.ApiException> complete = completions.poll(remaining, TimeUnit.MILLISECONDS);
-                if (complete == null) throw new Api.ApiException(0, "O catálogo demorou para carregar. Tente novamente.");
+                if (complete == null) {
+                    finishInBackground = true;
+                    return false;
+                }
                 Api.ApiException result;
                 try { result = complete.get(); }
                 catch (java.util.concurrent.ExecutionException error) {
@@ -67,11 +71,18 @@ final class CatalogWarmup {
                 else if (result.code == 401 || result.code == 403) throw result;
                 else if (failure == null || isRetryable(failure.code)) failure = result;
             }
-            if (failure != null) throw failure;
-            leadingArtwork.await(economy ? 850L : 1200L, TimeUnit.MILLISECONDS);
+            if (failure != null) {
+                if (isRetryable(failure.code)) return false;
+                throw failure;
+            }
+            leadingArtwork.await(Math.max(0, Math.min(400L, deadline - SystemClock.elapsedRealtime())), TimeUnit.MILLISECONDS);
+            return true;
         } finally {
-            for (Future<?> load : loads) if (!load.isDone()) load.cancel(true);
-            workers.shutdownNow();
+            if (finishInBackground) workers.shutdown();
+            else {
+                for (Future<?> load : loads) if (!load.isDone()) load.cancel(true);
+                workers.shutdownNow();
+            }
         }
     }
 

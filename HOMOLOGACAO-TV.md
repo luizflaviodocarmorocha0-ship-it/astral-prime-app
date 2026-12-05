@@ -10,11 +10,13 @@ Filmes e Séries têm uma única barra de plataformas. Em Todos, o usuário perc
 
 O player usa HTTPS nas rotas de reprodução e bloqueia redirecionamentos entre protocolos. Mede o primeiro quadro, envia atividade e falhas terminais pelo contrato existente e limita a fila de telemetria. Um erro na janela ao vivo permite nova tentativa antes da sequência de rotas alternativas e reconexão. Os dados vão para o backend como eventos autenticados. O campo de tempo inicial já aceito pelo painel é usado para canais ao vivo. Ainda é necessário validar o fluxo no painel com uma sessão de teste autorizada.
 
-## Inicialização e Kids na versão 3.6.8
+## Inicialização e Kids na versão 4.0.1
 
-Após validar a sessão, o indicador sobe ponto a ponto e só alcança 30%, 60% e 100% com as etapas confirmadas. Ao concluir, o app entra sozinho. Falhas transitórias são retomadas automaticamente com intervalo crescente, e o indicador continua mostrando a atividade enquanto aguarda. O acesso vencido abre Planos.
+Após validar a sessão, o aplicativo espera até cinco segundos pela pré-carga de catálogos. Se a rede demorar ou falhar transitoriamente, abre o Início e carrega as prateleiras conforme cada origem responde. A animação só chega a 100% quando as três etapas foram confirmadas. O acesso vencido abre Planos.
 
 O perfil econômico carrega um catálogo por vez e antecipa até 13 imagens, e o perfil comum carrega até dois em paralelo e antecipa até 21 imagens. As demais capas carregam sob demanda. Testar o comportamento em Android TV, TV Box e Fire TV com Wi-Fi normal, lento e após desconectar e reconectar a rede durante a preparação.
+
+Em Canais, verificar com controle físico o PIN ao escolher Adulto pela segunda vez, o foco na lista após confirmar, a volta a uma categoria comum, os filtros de Esportes e a arte de uma afiliada da Globo sem imagem na origem.
 
 No Kids, conferir a prateleira de canais infantis no mesmo painel dos temas, navegação com D-pad, reprodução ao vivo e retorno de filmes ou desenhos sem perder o foco.
 

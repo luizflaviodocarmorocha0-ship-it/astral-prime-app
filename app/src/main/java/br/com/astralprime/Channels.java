@@ -92,8 +92,19 @@ public final class Channels {
         if (byName != null && (byName.equals("esportes") || byName.equals("noticias") || byName.equals("infantil"))
                 && (byCat == null || byCat.equals("abertos") || byCat.equals("variedades") || byCat.equals("filmes")))
             return byName;
+        if ("esportes".equals(byCat) && "filmes".equals(byName)) return "filmes";
         if (byCat != null) return byCat;
         return byName != null ? byName : OTHER;
+    }
+
+    static boolean showCategoryFilter(String bucket, String sourceCategory) {
+        return !"esportes".equals(bucket) || !"filmes".equals(bucketOf(sourceCategory, false, ""));
+    }
+
+    static String fallbackLogo(String channelKey, String title) {
+        if (channelKey != null && channelKey.startsWith("b:"))
+            return Logos.channel(broadcasterLabel(channelKey.substring(2)));
+        return Logos.channel(title);
     }
 
     // ---------------------------------------------------------------- região e qualidade
@@ -351,6 +362,8 @@ public final class Channels {
             affiliate.variants.add(variant);
         }
         List<Channel> channels = new ArrayList<>(matches.values());
+        for (Channel affiliate : channels)
+            if (missingLogo(affiliate.logo)) affiliate.logo = network.logo;
         Collections.sort(channels, (a, b) -> {
             int artwork = compareArtwork(a, b);
             return artwork != 0 ? artwork : a.name.compareToIgnoreCase(b.name);

@@ -68,22 +68,25 @@ final class ParentalPin {
         });
     }
 
-    static void unlock(Activity activity, Runnable unlocked) {
-        if (Store.adultUnlocked()) { unlocked.run(); return; }
-        if (Api.user() == null) return;
+    static void unlock(Activity activity, Runnable unlocked, Runnable closed) {
+        if (Api.user() == null) { closed.run(); return; }
         String account = key();
         EditText pin = field(activity, "PIN");
         AlertDialog dialog = dialog(activity, "Controle parental", configured(activity)
-                ? "Digite seu PIN para liberar o conteúdo adulto nesta sessão."
+                ? "Digite seu PIN para abrir os canais adultos."
                 : "Digite o PIN inicial 0000. Você pode alterá-lo em Minha conta.");
         dialog.setView(pin);
+        dialog.setOnDismissListener(ignored -> closed.run());
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             if (!account.equals(key())) { dialog.dismiss(); return; }
             if (!verify(activity, account, pin)) return;
-            Store.setAdultUnlocked(true);
+            dialog.setOnDismissListener(ignored -> {
+                try {
+                    if (!activity.isFinishing() && account.equals(key())) unlocked.run();
+                } finally { closed.run(); }
+            });
             dialog.dismiss();
-            unlocked.run();
         });
     }
 
