@@ -150,6 +150,7 @@ public class BrowseScreen implements Screen {
 
     private void showPlatform(Catalog.Platform p) {
         platform = p;
+        rows.setPlatformBadges(p != null);
         for (int i = 0; i < chips.getChildCount(); i++) chips.getChildAt(i).setActivated(chips.getChildAt(i).getTag() == p);
         applyTheme(PlatformTheme.of(p == null ? null : p.label));
         status.setVisibility(View.GONE);
@@ -252,7 +253,7 @@ public class BrowseScreen implements Screen {
 
     private List<Rows.Row> genreRows(List<Item> items, Catalog.Platform platform, boolean unlocked) {
         List<Rows.Row> list = new ArrayList<>();
-        Map<String, List<Item>> groups = Catalog.byGenre(section, items);
+        Map<String, List<Item>> groups = Catalog.byGenre(section, items, platform == null);
         for (int i = 0; i < Catalog.genreCount(); i++) {
             if (i == Catalog.EROTIC && !unlocked) continue;
             String label = Catalog.genreLabel(i);

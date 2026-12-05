@@ -1,6 +1,8 @@
 package br.com.astralprime;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -492,7 +494,7 @@ public final class Catalog {
         return item.metadataGenres;
     }
 
-    static LinkedHashMap<String, List<Item>> byGenre(Section section, List<Item> items) {
+    static LinkedHashMap<String, List<Item>> byGenre(Section section, List<Item> items, boolean mixPlatforms) {
         LinkedHashMap<String, List<Item>> out = new LinkedHashMap<>();
         List<List<Item>> groups = new ArrayList<>();
         for (String[] genre : GENRES) groups.add(new ArrayList<>());
@@ -505,11 +507,42 @@ public final class Catalog {
                 mask &= mask - 1;
             }
         }
+        Map<String, String> platformByCategory = new HashMap<>();
         for (int i = 0; i < groups.size(); i++) {
-            if (groups.get(i).isEmpty()) continue;
-            out.put(genreLabel(i), groups.get(i));
+            List<Item> group = groups.get(i);
+            if (group.isEmpty()) continue;
+            out.put(genreLabel(i), mixPlatforms ? interleavePlatforms(section, group, platformByCategory) : group);
         }
         return out;
+    }
+
+    /** Distribui as origens dentro de cada gênero sem descartar títulos nem reordenar cada origem. */
+    private static List<Item> interleavePlatforms(Section section, List<Item> group, Map<String, String> platformByCategory) {
+        Map<String, List<Item>> origins = new LinkedHashMap<>();
+        for (Item item : group) {
+            String platform = platformByCategory.get(item.categoryId);
+            if (platform == null) {
+                String known = platformOf(section.categoryName.get(item.categoryId));
+                platform = known == null ? "" : known;
+                platformByCategory.put(item.categoryId, platform);
+            }
+            List<Item> titles = origins.get(platform);
+            if (titles == null) {
+                titles = new ArrayList<>();
+                origins.put(platform, titles);
+            }
+            titles.add(item);
+        }
+        if (origins.size() < 2) return group;
+        ArrayDeque<Iterator<Item>> active = new ArrayDeque<>();
+        for (List<Item> titles : origins.values()) active.addLast(titles.iterator());
+        List<Item> mixed = new ArrayList<>(group.size());
+        while (!active.isEmpty()) {
+            Iterator<Item> origin = active.removeFirst();
+            mixed.add(origin.next());
+            if (origin.hasNext()) active.addLast(origin);
+        }
+        return mixed;
     }
 
     static List<Item> filterGenre(Section section, Platform platform, int genre, boolean unlocked) {

@@ -63,7 +63,7 @@ public class ChannelsScreen implements Screen {
         this.a = a;
         root = new FrameLayout(a);
         main = Ui.column(a);
-        main.setPadding(Ui.dp(a, 26), Ui.dp(a, 4), Ui.dp(a, 22), Ui.dp(a, 10));
+        main.setPadding(Ui.dp(a, 26), 0, Ui.dp(a, 22), Ui.dp(a, 6));
         root.addView(main, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         LinearLayout body = Ui.row(a);
@@ -73,14 +73,17 @@ public class ChannelsScreen implements Screen {
         // Canais, categoria selecionada e prévia partem da mesma linha.
         catPane = Ui.column(a);
         TextView heading = Ui.display(a, "Canais", 27);
-        catPane.addView(heading, Ui.lp(Ui.MATCH, Ui.dp(a, 35)));
+        catPane.addView(heading, Ui.lp(Ui.MATCH, Ui.dp(a, 32)));
         body.addView(catPane, Ui.lp(Ui.dp(a, 166), Ui.MATCH));
         catScroll = new ScrollView(a);
         catScroll.setVerticalScrollBarEnabled(false);
         cats = Ui.column(a);
-        cats.setPadding(0, 0, Ui.dp(a, 6), Ui.dp(a, 20));
+        cats.setPadding(0, 0, Ui.dp(a, 6), Ui.dp(a, 2));
         catScroll.addView(cats);
         catPane.addView(catScroll, Ui.lp(Ui.MATCH, 0, 1f));
+        catScroll.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (bottom - top != oldBottom - oldTop) fitCategoryRows();
+        });
 
         // Centro: título, filtros e uma única lista.
         LinearLayout right = Ui.column(a);
@@ -98,11 +101,12 @@ public class ChannelsScreen implements Screen {
         backButton.setTextSize(11);
         backButton.setOnClickListener(v -> backInList());
         th.addView(backButton, Ui.lp(Ui.WRAP, Ui.dp(a, 30)));
+        Ui.margins(backButton, Ui.dp(a, 14), 0, 0, 0);
         breadcrumb = Ui.text(a, "", 10, Ui.MUTED, Ui.BOLD);
         breadcrumb.setSingleLine(true);
         breadcrumb.setEllipsize(android.text.TextUtils.TruncateAt.END);
         right.addView(breadcrumb);
-        Ui.margins(count, Ui.dp(a, 10), Ui.dp(a, 4), 0, 0);
+        Ui.margins(count, Ui.dp(a, 10), 0, 0, 0);
 
         chips = Ui.row(a);
         chipScroll = new HorizontalScrollView(a);
@@ -219,6 +223,22 @@ public class ChannelsScreen implements Screen {
             Channels.Bucket b = Channels.bucket(id);
             addCategory(id, b.label, b.color, Channels.ADULT.equals(id) && !Store.adultUnlocked() ? "PIN" : String.valueOf(l.size()));
         }
+        fitCategoryRows();
+    }
+
+    private void fitCategoryRows() {
+        int entries = cats.getChildCount();
+        int available = catScroll.getHeight() - cats.getPaddingBottom();
+        if (entries == 0 || available <= 0) return;
+        int gap = Ui.dp(a, 2);
+        int height = Math.max(Ui.dp(a, 29), Math.min(Ui.dp(a, 37), available / entries - gap));
+        for (int i = 0; i < entries; i++) {
+            View row = cats.getChildAt(i);
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) row.getLayoutParams();
+            if (lp.height == height) continue;
+            lp.height = height;
+            row.setLayoutParams(lp);
+        }
     }
 
     private void addCategory(String id, String label, int color, String n) {
@@ -240,8 +260,8 @@ public class ChannelsScreen implements Screen {
         tp.leftMargin = Ui.dp(a, 10);
         row.addView(t, tp);
         row.addView(Ui.text(a, n, 12, Ui.MUTED, Ui.BOLD));
-        LinearLayout.LayoutParams lp = Ui.lp(Ui.MATCH, Ui.dp(a, 38));
-        lp.bottomMargin = Ui.dp(a, 4);
+        LinearLayout.LayoutParams lp = Ui.lp(Ui.MATCH, Ui.dp(a, 37));
+        lp.bottomMargin = Ui.dp(a, 2);
         row.setOnFocusChangeListener((v, has) -> {
             ui.removeCallbacks(pendingSelect);
             if (!has || id.equals(bucket) || Channels.ADULT.equals(id)) return;

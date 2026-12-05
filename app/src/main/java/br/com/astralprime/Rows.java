@@ -53,6 +53,7 @@ public class Rows extends RecyclerView {
     private PlatformTheme theme = PlatformTheme.ASTRAL;
     private boolean compact;
     private boolean fitPosters;
+    private boolean platformBadges = true;
     private final Map<String, Long> rowIds = new HashMap<>();
     private long nextRowId;
 
@@ -81,6 +82,7 @@ public class Rows extends RecyclerView {
     public void setListener(Listener l) { listener = l; }
     void setCompact(boolean compact) { this.compact = compact; }
     void setFitPosters(boolean fit) { fitPosters = fit; }
+    void setPlatformBadges(boolean visible) { platformBadges = visible; }
 
     /** Troca o visual dos cartões (cantos, foco, Top 10) e recria as prateleiras com ele. */
     public void setTheme(PlatformTheme t) {
@@ -327,8 +329,9 @@ public class Rows extends RecyclerView {
             String name = it.subtitle != null ? it.name + " · " + it.subtitle : it.name;
             h.itemView.setContentDescription(it.rank > 0 ? "Top " + it.rank + ", " + name : name);
             if (h.rank != null) h.rank.setText(String.valueOf(it.rank > 0 ? it.rank : position + 1));
-            h.badge.setVisibility(it.badge == null ? View.GONE : View.VISIBLE);
-            if (it.badge != null) ImageLoader.load(h.badge, it.badge, Ui.dp(c, 60), android.R.color.transparent, true);
+            boolean showBadge = platformBadges && it.badge != null;
+            h.badge.setVisibility(showBadge ? View.VISIBLE : View.GONE);
+            if (showBadge) ImageLoader.load(h.badge, it.badge, Ui.dp(c, 60), android.R.color.transparent, true);
             h.label.setText(wide ? name : (it.image == null ? name : ""));
             int imageWidth = wide || compact ? compactArtworkWidth(c, wide) : Ui.dp(c, 118 * theme.scale);
             ImageLoader.load(h.image, it.image, imageWidth, R.drawable.placeholder_poster, wide);
