@@ -38,9 +38,11 @@ public class Rows extends RecyclerView {
         public String logo;        // logo da plataforma antes do título
         public boolean ranked;     // Top 10: número grande ao lado do pôster
         public String kicker;      // texto pequeno acima do título
+        boolean subtitled;
         public Row(String title, List<Item> items, boolean wide) { this.title = title; this.items = items; this.wide = wide; }
         public Row logo(String l) { logo = l; return this; }
         public Row ranked() { ranked = true; return this; }
+        Row subtitled() { subtitled = true; return this; }
     }
 
     private final List<Row> rows = new ArrayList<>();
@@ -93,9 +95,18 @@ public class Rows extends RecyclerView {
     void appendNewRows(List<Row> additions) {
         java.util.Set<String> titles = new java.util.HashSet<>();
         for (Row row : rows) titles.add(row.title);
-        int start = rows.size();
-        for (Row row : additions) if (!row.items.isEmpty() && titles.add(row.title)) rows.add(row);
-        if (rows.size() > start) adapter.notifyItemRangeInserted(start, rows.size() - start);
+        List<Row> newRows = new ArrayList<>();
+        for (Row row : additions) if (!row.items.isEmpty() && titles.add(row.title)) newRows.add(row);
+        if (newRows.isEmpty()) return;
+        int start = 0;
+        while (start < rows.size() && !rows.get(start).subtitled) start++;
+        for (int i = rows.size() - 1; i >= start; i--) {
+            Integer remembered = memory.remove(i);
+            if (remembered != null) memory.put(i + newRows.size(), remembered);
+        }
+        rows.addAll(start, newRows);
+        adapter.notifyItemRangeInserted(start, newRows.size());
+        adapter.notifyItemRangeChanged(start + newRows.size(), rows.size() - start - newRows.size());
     }
 
     /** Foca o primeiro cartão da primeira linha (ou da linha lembrada). */

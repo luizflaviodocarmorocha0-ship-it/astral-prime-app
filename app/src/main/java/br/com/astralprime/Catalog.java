@@ -28,6 +28,7 @@ public final class Catalog {
         final Map<String,List<Item>> rankings=new java.util.concurrent.ConcurrentHashMap<>();
         final Map<String,List<Item>> platformItems=new java.util.concurrent.ConcurrentHashMap<>();
         final Map<String, Integer> detailGenres = new java.util.concurrent.ConcurrentHashMap<>();
+        private final Map<String, Integer> categoryGenres = new java.util.concurrent.ConcurrentHashMap<>();
         private Map<String, Integer> genresByTitle;
         private List<String> normalizedNames;
         Section(String type) { this.type = type; }
@@ -50,19 +51,30 @@ public final class Catalog {
             if (genresByTitle != null) return genresByTitle;
             Map<String, Integer> index = new HashMap<>();
             for (Category category : categories) {
-                int categoryGenres = genreMask(category.name);
+                int categoryGenres = categoryMask(category.id);
                 for (Item item : items(category.id)) {
-                    int evidence = categoryGenres | genreMask(item.genre);
-                    if (evidence == 0 || year(item) == 0) continue;
+                    int evidence = categoryGenres | metadataMask(item);
+                    if (evidence == 0) continue;
+                    int year = year(item);
+                    if (year == 0) continue;
                     String key = normalizedTitle(item);
                     if (key.isEmpty()) continue;
-                    key += ":" + year(item);
+                    key += ":" + year;
                     Integer current = index.get(key);
                     index.put(key, current == null ? evidence : current | evidence);
                 }
             }
             genresByTitle = index;
             return index;
+        }
+
+        int categoryMask(String id) {
+            if (id == null) return 0;
+            Integer hit = categoryGenres.get(id);
+            if (hit != null) return hit;
+            int mask = genreMask(categoryName.get(id));
+            categoryGenres.put(id, mask);
+            return mask;
         }
     }
 
@@ -198,19 +210,6 @@ public final class Catalog {
     public static final Pattern KIDS = Pattern.compile("kids|infantil|desenho|crianca|cartoon|disney junior|nick ?jr|discovery kids|gloob");
 
     public static boolean isKids(String categoryName) { return categoryName != null && KIDS.matcher(Ui.norm(categoryName)).find(); }
-
-    private static final Pattern ANIME = Pattern.compile("\\banimes?\\b");
-
-    static List<Item> anime(Section section, Platform platform) {
-        Set<String> seen = new HashSet<>();
-        for (Item item : itemsOf(section, platform)) seen.add(normalizedTitle(item));
-        List<Item> result = new ArrayList<>();
-        for (Category category : section.categories) {
-            if (!ANIME.matcher(Ui.norm(category.name)).find() || platform.matches(category.name)) continue;
-            for (Item item : section.items(category.id)) if (seen.add(normalizedTitle(item))) result.add(item);
-        }
-        return result;
-    }
 
     static List<Item> withCompanions(List<Item> items, List<Item> candidates, Item first) {
         if (items.size() != 1) return items;
@@ -357,24 +356,35 @@ public final class Catalog {
     }
 
     private static final String[][] GENRES = {
-            {"novela|soap", "Novelas"},
-            {"drama", "drama"},
-            {"terror|horror", "terror"},
-            {"comedia|comedy", "comédia"},
-            {"\\bacao\\b|\\baction\\b", "ação"},
-            {"suspense|thriller", "suspense"},
-            {"romance|romantic", "romance"},
-            {"crime|policia", "crime"},
-            {"ficcao|sci[- ]fi|science fiction", "ficção científica"},
-            {"aventura|adventure", "aventura"},
-            {"fantasia|fantasy", "fantasia"},
-            {"misterio|mystery", "mistério"},
-            {"guerra|war\\b", "guerra"},
-            {"\\banimacao\\b|\\banimacoes\\b|\\banimation\\b", "animação"},
-            {"document", "Documentários"},
-            {"reality", "Reality shows"},
-            {"familia|family", "Para assistir em família"},
+            {"\\bacao\\b|\\baction\\b", "Ação"},
+            {"\\banimacao\\b|\\banimacoes\\b|\\banimation\\b", "Animação"},
+            {"aventura|adventure", "Aventura"},
+            {"biografi|biopic|biograph", "Biografia"},
+            {"comedia|comedy", "Comédia"},
+            {"crime|policial|policiais", "Crime e policial"},
+            {"document", "Documentário"},
+            {"\\bdramas?\\b", "Drama"},
+            {"eroti", "Erótico"},
+            {"esport[es]|\\bsports?\\b", "Esporte"},
+            {"familia|family", "Família"},
+            {"fantasia|fantasy", "Fantasia"},
+            {"faroeste|western", "Faroeste"},
+            {"ficcao cientifica|sci[- ]?fi|science fiction", "Ficção científica"},
+            {"guerra|\\bwar\\b", "Guerra"},
+            {"histori[ca]|\\bhistory\\b|historical", "Histórico"},
+            {"musica[il]|\\bmusic\\b", "Musical"},
+            {"misterio|mystery", "Mistério"},
+            {"romance|romantic", "Romance"},
+            {"suspense|thriller", "Suspense"},
+            {"terror|horror", "Terror"}
     };
+    static final int EROTIC = 8;
+    private static final Pattern SUBTITLED = Pattern.compile(
+            "(?:^|[^a-z0-9])l(?:$|[^a-z0-9])|\\blegendad[oa]s?\\b");
+
+    static boolean isSubtitled(String label) { return SUBTITLED.matcher(Ui.norm(label)).find(); }
+    static int genreCount() { return GENRES.length; }
+    static String genreLabel(int index) { return GENRES[index][1]; }
 
     private static final Pattern[] GENRE_PATTERNS = new Pattern[GENRES.length];
     static {
@@ -391,7 +401,7 @@ public final class Catalog {
     }
 
     static int genresOf(Section section, Item item) {
-        int mask = genreMask(item.genre) | genreMask(section.categoryName.get(item.categoryId));
+        int mask = metadataMask(item) | section.categoryMask(item.categoryId);
         Integer detailed = section.detailGenres.get(item.key());
         if (detailed != null) mask |= detailed;
         if (mask != 0) return mask;
@@ -401,21 +411,44 @@ public final class Catalog {
         return related == null ? 0 : related;
     }
 
-    static LinkedHashMap<String, List<Item>> byGenre(Section section, List<Item> items, String kind) {
+    private static int metadataMask(Item item) {
+        if (item.metadataGenres < 0) item.metadataGenres = genreMask(item.genre);
+        return item.metadataGenres;
+    }
+
+    static LinkedHashMap<String, List<Item>> byGenre(Section section, List<Item> items) {
         LinkedHashMap<String, List<Item>> out = new LinkedHashMap<>();
         List<List<Item>> groups = new ArrayList<>();
         for (String[] genre : GENRES) groups.add(new ArrayList<>());
         for (Item item : items) {
             int mask = genresOf(section, item);
-            for (int i = 0; i < groups.size(); i++)
-                if ((mask & (1 << i)) != 0 && groups.get(i).size() < 40) groups.get(i).add(item);
+            if ((mask & (1 << EROTIC)) != 0) continue;
+            while (mask != 0) {
+                int index = Integer.numberOfTrailingZeros(mask);
+                if (groups.get(index).size() < 24) groups.get(index).add(item);
+                mask &= mask - 1;
+            }
         }
         for (int i = 0; i < groups.size(); i++) {
             if (groups.get(i).isEmpty()) continue;
-            String label = GENRES[i][1];
-            out.put(Character.isUpperCase(label.charAt(0)) ? label : kind + " de " + label, groups.get(i));
+            out.put(genreLabel(i), groups.get(i));
         }
         return out;
+    }
+
+    static List<Item> filterGenre(Section section, Platform platform, int genre, boolean unlocked) {
+        List<Item> result = new ArrayList<>();
+        if (genre == EROTIC) {
+            if (!unlocked) return result;
+            for (Category category : section.adult)
+                if (platform == null || platform.matches(category.name)) result.addAll(section.items(category.id));
+        }
+        for (Item item : itemsOf(section, platform)) {
+            int mask = genresOf(section, item);
+            if ((mask & (1 << EROTIC)) != 0 && genre != EROTIC) continue;
+            if ((mask & (1 << genre)) != 0) result.add(item);
+        }
+        return result;
     }
 
     /** Plataforma de uma categoria (para mostrar no texto do destaque) ou null. */

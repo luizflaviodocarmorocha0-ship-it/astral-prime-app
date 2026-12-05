@@ -3,6 +3,7 @@ package br.com.astralprime;
 /** Item do catálogo (canal, filme ou série) — só os campos que o app usa. */
 public class Item {
     volatile String titleKey;
+    volatile int metadataGenres = -1;
     public String type;        // live | movie | series
     public String id;
     public String name;

@@ -38,13 +38,13 @@ public final class PlatformTheme {
         if (platform == null) return ASTRAL;
         switch (platform) {
             case "Netflix":
-                return new PlatformTheme(platform, 0xFF141414, 0xFF000000, 0xFFE50914, 0xFFE5E5E5,
+                return new PlatformTheme(platform, 0xFF381319, 0xFF09070A, 0xFFE50914, 0xFFE5E5E5,
                         0xFF8C8C8C, 0xFF000000, 4, 1f, false, SANS_BOLD, "Top 10 %s hoje", "Novidades na Netflix");
             case "HBO Max":
                 return new PlatformTheme(platform, 0xFF2B0E5C, 0xFF07041A, 0xFF9B5CFF, 0xFFFFFFFF,
                         0xFFB794FF, 0xFF0B0620, 10, 1.22f, false, SANS_BOLD, "Top 10 %s na Max", "Novidades na Max");
             case "Globoplay":
-                return new PlatformTheme(platform, 0xFF17171C, 0xFF0B0B0E, 0xFFFF3D50, 0xFFFFFFFF,
+                return new PlatformTheme(platform, 0xFF3C1828, 0xFF110914, 0xFFFF3D50, 0xFFFFFFFF,
                         0xFFFF3D50, 0xFF0B0B0E, 6, 1f, false, SANS_MED, "Top 10 %s no Globoplay", "Novidades no Globoplay");
             case "Prime Video":
                 return new PlatformTheme(platform, 0xFF1B2530, 0xFF0F171E, 0xFF1A98FF, 0xFFFFFFFF,
@@ -53,8 +53,17 @@ public final class PlatformTheme {
                 return new PlatformTheme(platform, 0xFF12334F, 0xFF040714, 0xFF64C6FB, 0xFFF9F9F9,
                         0xFF6FA8FF, 0xFF040714, 10, 1f, false, SANS_BOLD, "Top 10 %s no Disney+", "Novidades no Disney+");
             case "Crunchyroll":
-                return new PlatformTheme(platform, 0xFF392017, 0xFF100C18, 0xFFFF8C48, 0xFFFFEFDC,
+                return new PlatformTheme(platform, 0xFF62311A, 0xFF130D13, 0xFFFF8C48, 0xFFFFEFDC,
                         0xFFFF8C48, 0xFF100C18, 8, 1f, false, SANS_BOLD, "Top 10 %s na Crunchyroll", "Novidades na Crunchyroll");
+            case "Looke":
+                return new PlatformTheme(platform, 0xFF29275A, 0xFF101025, 0xFFA9A6FF, 0xFFFAF9FF,
+                        0xFFA9A6FF, 0xFF101025, 8, 1f, false, SANS_BOLD, "Top 10 %s no Looke", "Novidades no Looke");
+            case "Telecine":
+                return new PlatformTheme(platform, 0xFF422039, 0xFF130C1A, 0xFFFF8CB5, 0xFFFFF5FA,
+                        0xFFFF8CB5, 0xFF130C1A, 8, 1f, false, SANS_BOLD, "Top 10 %s no Telecine", "Novidades no Telecine");
+            case "Universal+":
+                return new PlatformTheme(platform, 0xFF343244, 0xFF100F18, 0xFFF0DAA1, 0xFFFFFCF4,
+                        0xFFF0DAA1, 0xFF100F18, 8, 1f, false, SANS_BOLD, "Top 10 %s no Universal+", "Novidades no Universal+");
             case "Apple TV+":
                 return new PlatformTheme(platform, 0xFF1C1C1E, 0xFF000000, 0xFFFFFFFF, 0xFFFFFFFF,
                         0xFF8E8E93, 0xFF000000, 12, 1f, false, SANS_BOLD, "Top 10 %s no Apple TV+", "Novidades no Apple TV+");

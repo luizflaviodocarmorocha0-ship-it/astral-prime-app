@@ -5,7 +5,7 @@ import java.util.regex.Pattern;
 
 public class Category {
     public static final String ALL = "__all__";
-    private static final Pattern ADULT = Pattern.compile("(adult|xxx|porn|hentai|eroti|18\\+|\\+18|🔞)");
+    private static final Pattern ADULT = Pattern.compile("(adult|xxx|porn|hentai|er[oó]ti|18\\+|\\+18|🔞)");
 
     public final String id;
     public final String name;
