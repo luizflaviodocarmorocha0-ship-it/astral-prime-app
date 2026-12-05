@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
@@ -25,11 +26,6 @@ public class LoginActivity extends Activity {
         super.onCreate(savedInstanceState);
         Api.init(this);
         setContentView(R.layout.activity_login);
-        android.view.View panel=findViewById(R.id.login_panel);
-        android.view.ViewGroup.LayoutParams bounds=panel.getLayoutParams();
-        bounds.width=Math.min(Ui.dp(this,540),getResources().getDisplayMetrics().widthPixels-Ui.dp(this,74));
-        panel.setLayoutParams(bounds);
-
         userField = findViewById(R.id.field_user);
         passField = findViewById(R.id.field_pass);
         loginButton = findViewById(R.id.btn_login);
@@ -37,6 +33,11 @@ public class LoginActivity extends Activity {
         mobileButton.setOnClickListener(v -> attempt("", null, false, true));
         progress = findViewById(R.id.progress);
         errorText = findViewById(R.id.error_text);
+        View root = findViewById(R.id.login_root);
+        root.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop)
+                fitLogin(right - left, bottom - top);
+        });
 
         loginButton.setOnClickListener(v -> attempt(
                 userField.getText().toString().trim(),
@@ -64,6 +65,51 @@ public class LoginActivity extends Activity {
         } else {
             loginButton.requestFocus();
         }
+    }
+
+    private void fitLogin(int width, int height) {
+        if (width <= 0 || height <= 0) return;
+        boolean compact = height < px(490);
+        boolean shortWindow = height < px(320);
+        int margin = px(width < px(440) ? 16 : 28);
+        View panel = findViewById(R.id.login_panel);
+        ViewGroup.LayoutParams panelSize = panel.getLayoutParams();
+        panelSize.width = Math.min(px(540), Math.max(1, width - 2 * margin));
+        panel.setLayoutParams(panelSize);
+        int vertical = px(shortWindow ? 8 : compact ? 14 : 22);
+        int horizontal = px(width < px(440) ? 16 : 24);
+        panel.setPadding(horizontal, vertical, horizontal, vertical);
+
+        View brand = findViewById(R.id.login_brand);
+        brand.setVisibility(height < px(420) ? View.GONE : View.VISIBLE);
+        int brandSize = px(compact ? 52 : 76);
+        ViewGroup.LayoutParams brandLayout = brand.getLayoutParams();
+        brandLayout.width = brandSize;
+        brandLayout.height = brandSize;
+        brand.setLayoutParams(brandLayout);
+        findViewById(R.id.login_title).setVisibility(shortWindow ? View.GONE : View.VISIBLE);
+
+        int feedback = px(shortWindow ? 32 : 44);
+        setHeight(findViewById(R.id.login_feedback), feedback);
+        int controls = compact ? px(44) : px(50);
+        if (shortWindow) {
+            // Com o teclado aberto, ajuste os quatro controles ao espaço medido da janela.
+            int space = height - 2 * vertical - feedback - px(28 + 8);
+            controls = Math.max(px(24), Math.min(controls, space / 4));
+        }
+        for (View control : new View[]{userField, passField, loginButton, mobileButton})
+            setHeight(control, controls);
+    }
+
+    private int px(int dp) {
+        return Math.round(dp * getResources().getDisplayMetrics().density);
+    }
+
+    private static void setHeight(View view, int height) {
+        ViewGroup.LayoutParams layout = view.getLayoutParams();
+        if (layout.height == height) return;
+        layout.height = height;
+        view.setLayoutParams(layout);
     }
 
     private void attempt(String user,String pass,boolean silent) { attempt(user,pass,silent,false); }
