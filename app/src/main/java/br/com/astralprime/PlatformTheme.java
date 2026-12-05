@@ -31,6 +31,9 @@ public final class PlatformTheme {
     public static final PlatformTheme ASTRAL = new PlatformTheme(null, 0x00000000, 0x00000000, Ui.GOLD, Ui.TEXT,
             Ui.GOLD, Ui.BG, 9, 1f, true, Ui.DISPLAY, "Top 10", "Novidades");
 
+    static final PlatformTheme KIDS = new PlatformTheme("Kids", 0xFF4A22A8, 0xFF170A45, 0xFFFFD23F, Ui.TEXT,
+            0xFFFFD23F, 0xFF170A45, 13, 1f, false, Typeface.create("casual", Typeface.BOLD), "Top 10", "Novidades");
+
     private static final Typeface SANS_BOLD = Typeface.create("sans-serif", Typeface.BOLD);
     private static final Typeface SANS_MED = Typeface.create("sans-serif-medium", Typeface.NORMAL);
 

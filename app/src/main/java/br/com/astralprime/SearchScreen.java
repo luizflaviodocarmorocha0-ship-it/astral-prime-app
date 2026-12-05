@@ -14,8 +14,9 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /** Busca em canais, filmes e séries, com resultados em prateleiras. */
 public class SearchScreen implements Screen {
@@ -28,10 +29,13 @@ public class SearchScreen implements Screen {
     private final Rows rows;
     private Runnable pending;
     private volatile int token;
-    private final ExecutorService search = Executors.newSingleThreadExecutor();
+    private final ThreadPoolExecutor search = new ThreadPoolExecutor(1, 1, 15, TimeUnit.SECONDS,
+            new LinkedBlockingQueue<>(1), new ThreadPoolExecutor.DiscardOldestPolicy());
+    private static final String[][] TYPES = {{"movie", "Filmes"}, {"series", "Séries"}, {"live", "Canais"}};
 
     public SearchScreen(HomeActivity a) {
         this.a = a;
+        search.allowCoreThreadTimeOut(true);
         root = Ui.column(a);
         root.setPadding(Ui.dp(a, 28), Ui.dp(a, 22), Ui.dp(a, 24), 0);
         root.addView(Ui.display(a, "Buscar", 34));
@@ -52,7 +56,9 @@ public class SearchScreen implements Screen {
         sp.topMargin = Ui.dp(a, 12);
         root.addView(status, sp);
         rows = new Rows(a);
-        rows.setPadding(0, Ui.dp(a, 12), 0, Ui.dp(a, 120));
+        rows.setCompact(true);
+        rows.setFitPosters(true);
+        rows.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 36));
         root.addView(rows, Ui.lp(Ui.MATCH, 0, 1f));
         rows.setListener(new Rows.Listener() {
             @Override public void onFocus(Item it) { }
@@ -68,7 +74,7 @@ public class SearchScreen implements Screen {
                 final int revision = ++token;
                 pending = () -> run(query, revision, false);
                 if (query.trim().isEmpty()) pending.run();
-                else ui.postDelayed(pending, 90);
+                else ui.postDelayed(pending, 65);
             }
         });
         field.setOnEditorActionListener((v, id, ev) -> {
@@ -86,17 +92,12 @@ public class SearchScreen implements Screen {
             if (revision != token) return;
             List<Rows.Row> out = new ArrayList<>();
             String error = null;
-            String[][] types = {{"live", "Canais"}, {"movie", "Filmes"}, {"series", "Séries"}};
-            for (String[] ty : types) {
+            for (String[] ty : TYPES) {
                 if (revision != token) return;
                 try {
                     Catalog.Section s = Catalog.load(ty[0]);
                     if (revision != token) return;
-                    List<Item> hits = new ArrayList<>();
-                    List<String> names = s.searchNames();
-                    for (int i = 0; i < names.size() && hits.size() < 40; i++) {
-                        if (names.get(i).contains(needle)) hits.add(s.all.get(i));
-                    }
+                    List<Item> hits = s.search(needle, 32);
                     if (!hits.isEmpty()) out.add(new Rows.Row(ty[1], hits, "live".equals(ty[0])));
                 } catch (Api.ApiException e) { error = e.getMessage(); }
             }

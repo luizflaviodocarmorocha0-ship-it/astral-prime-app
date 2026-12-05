@@ -16,7 +16,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
-import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
@@ -24,9 +24,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Canais por categoria: lista de assuntos à esquerda (Favoritos, Recentes e as categorias do
- * servidor agrupadas), filtros com as categorias originais e grade de cartões com logo, número,
- * qualidade e programa atual. Guia completo e Organizar ficam no topo.
+ * Canais em três colunas: categorias, lista navegável e prévia com programação.
+ * Emissora, região e afiliada usam a mesma coluna central.
  */
 public class ChannelsScreen implements Screen {
 
@@ -36,17 +35,25 @@ public class ChannelsScreen implements Screen {
     private final HomeActivity a;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final FrameLayout root;
-    private final LinearLayout main, cats;
-    private final TextView title, count, regionBtn, status, footer;
+    private final LinearLayout main, catPane, cats;
+    private final TextView title, count, status, footer, breadcrumb, backButton;
+    private final ScrollView catScroll;
     private final LinearLayout chips;
     private final HorizontalScrollView chipScroll;
-    private final RecyclerView grid;
+    private final TvRecyclerView channelList;
+    private final ChannelPreview preview;
     private final ProgressBar progress;
-    private final Grid adapter = new Grid();
-    private final FrameLayout guideBox;
-    private GuideScreen guide;
+    private final ChannelAdapter adapter = new ChannelAdapter();
     private Channels.Lineup lineup;
     private String bucket = FAV, filter;
+    private Channels.Channel network;
+    private String networkRegion;
+    private java.util.Map<String, List<String>> regionStates = java.util.Collections.emptyMap();
+    private List<String> regions = java.util.Collections.emptyList();
+    private final java.util.Map<String, List<Channels.Channel>> affiliates = new java.util.HashMap<>();
+    private int rememberedChannel;
+    private int rememberedNetwork;
+    private int rememberedRegion;
     private List<Channels.Channel> shown = new ArrayList<>();
     private Runnable pendingSelect;
     private boolean loading;
@@ -56,40 +63,26 @@ public class ChannelsScreen implements Screen {
         this.a = a;
         root = new FrameLayout(a);
         main = Ui.column(a);
-        main.setPadding(Ui.dp(a, 26), Ui.dp(a, 20), Ui.dp(a, 22), Ui.dp(a, 10));
+        main.setPadding(Ui.dp(a, 26), Ui.dp(a, 4), Ui.dp(a, 22), Ui.dp(a, 10));
         root.addView(main, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
-
-        // Topo: título e ações.
-        LinearLayout head = Ui.row(a);
-        head.addView(Ui.display(a, "Canais", 38), Ui.lp(0, Ui.WRAP, 1f));
-        regionBtn = pill("Região", "…");
-        regionBtn.setOnClickListener(v -> { if (lineup != null) ChannelDialogs.region(a, lineup, this::refresh); });
-        head.addView(regionBtn);
-        TextView number = pill("0–9", "Digite o número");
-        number.setOnClickListener(v -> Toast.makeText(a, "Use os números do controle para ir direto ao canal", Toast.LENGTH_SHORT).show());
-        head.addView(number);
-        TextView guideBtn = pill("▦", "Guia");
-        guideBtn.setOnClickListener(v -> showGuide(true));
-        head.addView(guideBtn);
-        TextView organize = pill("⚙", "Organizar");
-        organize.setOnClickListener(v -> { if (lineup != null) ChannelDialogs.organize(a, lineup, this::reload); });
-        head.addView(organize);
-        main.addView(head, Ui.lp(Ui.MATCH, Ui.WRAP));
 
         LinearLayout body = Ui.row(a);
         body.setGravity(Gravity.TOP);
         main.addView(body, Ui.lp(Ui.MATCH, 0, 1f));
-        Ui.margins(body, 0, Ui.dp(a, 14), 0, 0);
 
-        // Esquerda: categorias.
-        ScrollView catScroll = new ScrollView(a);
+        // Canais, categoria selecionada e prévia partem da mesma linha.
+        catPane = Ui.column(a);
+        TextView heading = Ui.display(a, "Canais", 27);
+        catPane.addView(heading, Ui.lp(Ui.MATCH, Ui.dp(a, 35)));
+        body.addView(catPane, Ui.lp(Ui.dp(a, 166), Ui.MATCH));
+        catScroll = new ScrollView(a);
         catScroll.setVerticalScrollBarEnabled(false);
         cats = Ui.column(a);
         cats.setPadding(0, 0, Ui.dp(a, 6), Ui.dp(a, 20));
         catScroll.addView(cats);
-        body.addView(catScroll, Ui.lp(Ui.dp(a, 196), Ui.MATCH));
+        catPane.addView(catScroll, Ui.lp(Ui.MATCH, 0, 1f));
 
-        // Direita: título da categoria, filtros e grade.
+        // Centro: título, filtros e uma única lista.
         LinearLayout right = Ui.column(a);
         LinearLayout.LayoutParams rp = Ui.lp(0, Ui.MATCH, 1f);
         rp.leftMargin = Ui.dp(a, 18);
@@ -97,11 +90,20 @@ public class ChannelsScreen implements Screen {
         LinearLayout th = Ui.row(a);
         title = Ui.display(a, "", 24);
         title.setSingleLine(true);
-        th.addView(title);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        th.addView(title, Ui.lp(0, Ui.WRAP, 1f));
         count = Ui.text(a, "", 13, Ui.MUTED, Ui.MEDIUM);
         th.addView(count);
+        backButton = Ui.button(a, "‹ Voltar", false);
+        backButton.setTextSize(11);
+        backButton.setOnClickListener(v -> backInList());
+        th.addView(backButton, Ui.lp(Ui.WRAP, Ui.dp(a, 30)));
+        breadcrumb = Ui.text(a, "", 10, Ui.MUTED, Ui.BOLD);
+        breadcrumb.setSingleLine(true);
+        breadcrumb.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        right.addView(breadcrumb);
         Ui.margins(count, Ui.dp(a, 10), Ui.dp(a, 4), 0, 0);
-        th.addView(new View(a), Ui.lp(0, 1, 1f));
+
         chips = Ui.row(a);
         chipScroll = new HorizontalScrollView(a);
         chipScroll.setHorizontalScrollBarEnabled(false);
@@ -111,50 +113,33 @@ public class ChannelsScreen implements Screen {
         chipScroll.setClipToPadding(false);
         right.addView(chipScroll, Ui.lp(Ui.MATCH, Ui.dp(a, 47)));
 
-        FrameLayout gridBox = new FrameLayout(a);
-        grid = new RecyclerView(a);
-        grid.setLayoutManager(new GridLayoutManager(a, 4));
-        grid.setItemAnimator(null);
-        grid.setClipToPadding(false);
-        grid.setClipChildren(false);
-        grid.setPadding(Ui.dp(a, 4), Ui.dp(a, 10), Ui.dp(a, 4), Ui.dp(a, 40));
-        grid.setAdapter(adapter);
-        gridBox.addView(grid, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        FrameLayout listBox = new FrameLayout(a);
+        channelList = new TvRecyclerView(a);
+        channelList.setLayoutManager(new LinearLayoutManager(a));
+        channelList.setItemAnimator(null);
+        channelList.setBlockRight(true);
+        channelList.setAllowUpExit(true);
+        channelList.setPadding(0, Ui.dp(a, 4), 0, Ui.dp(a, 4));
+        channelList.setAdapter(adapter);
+        listBox.addView(channelList, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         progress = new ProgressBar(a);
-        gridBox.addView(progress, Ui.flp(Ui.dp(a, 40), Ui.dp(a, 40), Gravity.CENTER));
+        listBox.addView(progress, Ui.flp(Ui.dp(a, 40), Ui.dp(a, 40), Gravity.CENTER));
         status = Ui.text(a, "", 15, Ui.MUTED, Ui.MEDIUM);
         status.setGravity(Gravity.CENTER);
         status.setVisibility(View.GONE);
-        gridBox.addView(status, Ui.flp(Ui.MATCH, Ui.WRAP, Gravity.CENTER));
-        right.addView(gridBox, Ui.lp(Ui.MATCH, 0, 1f));
-        footer = Ui.text(a, "OK assistir     Segure OK · versões do canal     ☰ favoritar     0–9 número do canal", 11, Ui.MUTED, Ui.BOLD);
+        listBox.addView(status, Ui.flp(Ui.MATCH, Ui.WRAP, Gravity.CENTER));
+        right.addView(listBox, Ui.lp(Ui.MATCH, 0, 1f));
+        footer = Ui.text(a, "", 10, Ui.MUTED, Ui.BOLD);
+        footer.setSingleLine(true);
         right.addView(footer);
         Ui.margins(footer, Ui.dp(a, 4), Ui.dp(a, 4), 0, 0);
 
-        guideBox = new FrameLayout(a);
-        guideBox.setBackgroundColor(Ui.BG);
-        guideBox.setVisibility(View.GONE);
-        root.addView(guideBox, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
-    }
+        preview = new ChannelPreview(a);
+        LinearLayout.LayoutParams previewParams = Ui.lp(0, Ui.MATCH, 0.98f);
+        previewParams.leftMargin = Ui.dp(a, 18);
+        preview.setPadding(0, Ui.dp(a, 3), 0, 0);
+        body.addView(preview, previewParams);
 
-    private TextView pill(String key, String label) {
-        TextView t = Ui.text(a, "", 13, Ui.TEXT, Ui.BOLD);
-        setPill(t, key, label);
-        float r = Ui.dp(a, 10);
-        t.setBackground(Ui.states(Ui.round(0xFF2A2452, r, Ui.GOLD, Ui.dp(a, 2)), null, Ui.round(0xFF15122C, r, 0xFF2D2955, Ui.dp(a, 1))));
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(Ui.dp(a, 14), 0, Ui.dp(a, 14), 0);
-        t.setFocusable(true);
-        t.setClickable(true);
-        t.setSingleLine(true);
-        LinearLayout.LayoutParams lp = Ui.lp(Ui.WRAP, Ui.dp(a, 38));
-        lp.leftMargin = Ui.dp(a, 10);
-        t.setLayoutParams(lp);
-        return t;
-    }
-
-    private static void setPill(TextView t, String key, String label) {
-        t.setText(android.text.Html.fromHtml("<font color='#A7A2C8'>" + android.text.TextUtils.htmlEncode(key) + "</font>&nbsp;&nbsp;" + android.text.TextUtils.htmlEncode(label)));
     }
 
     @Override public View view() { return root; }
@@ -204,34 +189,7 @@ public class ChannelsScreen implements Screen {
         if (openedLast || !p.openLast() || p.last() == null) return;
         openedLast = true;
         Channels.Channel ch = lineup.byKey.get(p.last());
-        if (ch != null) play(java.util.Collections.singletonList(ch), 0, null);
-    }
-
-    /** Recarrega o lineup (ex.: Organizar mudou o agrupamento) mantendo a categoria. */
-    private void reload() {
-        String keep = bucket;
-        lineup = null;
-        loading = true;
-        final int t = ++token;
-        new Thread(() -> {
-            try {
-                Channels.Lineup l = Channels.load(a);
-                a.runOnUiThread(() -> {
-                    if (t != token) return;
-                    loading = false;
-                    lineup = l;
-                    buildCategories();
-                    select(keep, true);
-                });
-            } catch (Api.ApiException e) { a.runOnUiThread(() -> { loading = false; a.handleApiError(e, status); }); }
-        }).start();
-    }
-
-    /** Região/qualidade mudaram: só redesenha (o lineup é o mesmo). */
-    private void refresh() {
-        if (lineup == null) return;
-        setPill(regionBtn, "Região", Channels.regionLabel(Channels.effectiveRegion(a, lineup)));
-        adapter.notifyDataSetChanged();
+        if (ch != null && !Channels.ADULT.equals(ch.bucket)) play(java.util.Collections.singletonList(ch), 0, null);
     }
 
     // ---------------------------------------------------------------- categorias
@@ -240,9 +198,9 @@ public class ChannelsScreen implements Screen {
         List<Channels.Channel> out = new ArrayList<>();
         Channels.Prefs p = Channels.prefs(a);
         if (FAV.equals(id) || RECENT.equals(id)) {
-            for (String k : FAV.equals(id) ? p.favorites() : p.recents()) {
+            for (String k : FAV.equals(id) ? p.favorites() : p.recents(lineup)) {
                 Channels.Channel ch = lineup.byKey.get(k);
-                if (ch != null && (!Channels.ADULT.equals(ch.bucket) || Store.adultUnlocked())) out.add(ch);
+                if (ch != null && (!Channels.ADULT.equals(ch.bucket) || (FAV.equals(id) && p.showAdult() && Store.adultUnlocked()))) out.add(ch);
             }
             return out;
         }
@@ -251,7 +209,6 @@ public class ChannelsScreen implements Screen {
 
     private void buildCategories() {
         cats.removeAllViews();
-        setPill(regionBtn, "Região", Channels.regionLabel(Channels.effectiveRegion(a, lineup)));
         Channels.Prefs p = Channels.prefs(a);
         addCategory(FAV, "Favoritos", Ui.GOLD, String.valueOf(channelsOf(FAV).size()));
         addCategory(RECENT, "Recentes", Ui.PURPLE, String.valueOf(channelsOf(RECENT).size()));
@@ -293,14 +250,14 @@ public class ChannelsScreen implements Screen {
         });
         row.setOnClickListener(v -> {
             ui.removeCallbacks(pendingSelect);
-            Runnable go = () -> { select(id, false); focusGrid(); };
+            Runnable go = () -> { select(id, false); focusChannels(); };
             if (Channels.ADULT.equals(id)) ChannelDialogs.pin(a, () -> { buildCategories(); go.run(); });
             else go.run();
         });
         row.setOnKeyListener((v, code, ev) -> {
             if (ev.getAction() != KeyEvent.ACTION_DOWN || code != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
             if (!id.equals(bucket)) { v.performClick(); return true; }
-            focusGrid();
+            focusChannels();
             return true;
         });
         cats.addView(row, lp);
@@ -312,6 +269,10 @@ public class ChannelsScreen implements Screen {
         if (!force && id.equals(bucket)) return;
         bucket = id;
         filter = null;
+        network = null;
+        networkRegion = null;
+        rememberedChannel = rememberedNetwork = rememberedRegion = 0;
+        affiliates.clear();
         for (int i = 0; i < cats.getChildCount(); i++) cats.getChildAt(i).setActivated(id.equals(cats.getChildAt(i).getTag()));
         String label = FAV.equals(id) ? "Favoritos" : RECENT.equals(id) ? "Recentes" : Channels.bucket(id).label;
         title.setText(label.toUpperCase(Locale.ROOT));
@@ -323,11 +284,14 @@ public class ChannelsScreen implements Screen {
     private void buildChips() {
         chips.removeAllViews();
         chipScroll.scrollTo(0,0);
+        if ("abertos".equals(bucket)) { chipScroll.setVisibility(View.GONE); return; }
         List<String> names = new ArrayList<>();
         for (Channels.Channel ch : channelsOf(bucket)) for (String s : ch.serverCategories) if (!names.contains(s)) names.add(s);
         if (names.size() < 2 || FAV.equals(bucket) || RECENT.equals(bucket)) { chipScroll.setVisibility(View.GONE); return; }
         chipScroll.setVisibility(View.VISIBLE);
         addChip("Todos", null);
+        if (Channels.ADULT.equals(bucket))
+            java.util.Collections.sort(names, (left, right) -> Boolean.compare(Channels.premium(right), Channels.premium(left)));
         for (String n : names) addChip(n, n);
     }
 
@@ -339,6 +303,7 @@ public class ChannelsScreen implements Screen {
         c.setTextSize(12);
         c.setOnClickListener(v -> {
             filter = value;
+            rememberedChannel = 0;
             for (int i = 0; i < chips.getChildCount(); i++) {
                 Object tag = chips.getChildAt(i).getTag();
                 chips.getChildAt(i).setActivated(tag == null ? filter == null : tag.equals(filter));
@@ -350,7 +315,7 @@ public class ChannelsScreen implements Screen {
         });
         c.setOnKeyListener((v,key,event) -> {
             if(event.getAction()!=KeyEvent.ACTION_DOWN)return false;
-            if(key==KeyEvent.KEYCODE_DPAD_DOWN&&!shown.isEmpty()){ focusGrid(); return true; }
+            if(key==KeyEvent.KEYCODE_DPAD_DOWN&&!shown.isEmpty()){ focusChannels(); return true; }
             if(key==KeyEvent.KEYCODE_DPAD_LEFT&&chips.indexOfChild(v)==0){ focusActiveCategory(); return true; }
             return false;
         });
@@ -358,43 +323,137 @@ public class ChannelsScreen implements Screen {
     }
 
     private void showList() {
+        preview.clear();
+        catPane.setVisibility(network == null ? View.VISIBLE : View.GONE);
+        breadcrumb.setVisibility(network == null ? View.GONE : View.VISIBLE);
+        backButton.setVisibility(network == null ? View.GONE : View.VISIBLE);
+        String trail = "Canais";
+        if (network != null) trail += "  ›  Abertos  ›  " + network.name;
+        if (networkRegion != null) trail += "  ›  " + networkRegion;
+        breadcrumb.setText(trail);
+        if (network != null) {
+            if (networkRegion == null) {
+                shown = java.util.Collections.emptyList();
+                title.setText(network.name.toUpperCase(Locale.ROOT));
+                count.setText(regions.size() + (regions.size() == 1 ? " região" : " regiões"));
+                footer.setText("OK escolher região    ·    ← Voltar");
+            } else {
+                shown = affiliates.get(networkRegion);
+                title.setText(networkRegion.toUpperCase(Locale.ROOT));
+                count.setText(shown.size() + (shown.size() == 1 ? " canal" : " canais"));
+                footer.setText("OK assistir    ·    Segure OK para versões    ·    ← Regiões");
+            }
+            status.setVisibility(View.GONE);
+            adapter.notifyDataSetChanged();
+            channelList.scrollToPosition(rememberedChannel);
+            return;
+        }
+
         List<Channels.Channel> list = new ArrayList<>();
         for (Channels.Channel ch : channelsOf(bucket)) {
             Channels.Channel filtered = ch.inCategory(filter);
             if (filtered != null) list.add(filtered);
         }
         if ("abertos".equals(bucket)) {
-            List<String> major = java.util.Arrays.asList("b:globo", "b:sbt", "b:band", "b:record");
+            List<String> major = java.util.Arrays.asList("b:globo", "b:sbt", "b:record", "b:band", "b:cultura", "b:redetv", "b:tvbrasil", "b:gazeta");
             java.util.Collections.sort(list, (left, right) -> {
+                int artwork = Channels.compareArtwork(left, right);
+                if (artwork != 0) return artwork;
                 int l = major.indexOf(left.key), r = major.indexOf(right.key);
                 return Integer.compare(l < 0 ? major.size() : l, r < 0 ? major.size() : r);
             });
         }
+        if (Channels.ADULT.equals(bucket))
+            java.util.Collections.sort(list, (left, right) -> Boolean.compare(Channels.premium(right), Channels.premium(left)));
         shown = list;
+        String category = FAV.equals(bucket) ? "Favoritos" : RECENT.equals(bucket) ? "Recentes" : Channels.bucket(bucket).label;
+        title.setText(category.toUpperCase(Locale.ROOT));
         count.setText(list.size() + (list.size() == 1 ? " canal" : " canais"));
+        footer.setText("abertos".equals(bucket) ? "OK abrir emissora    ·    0–9 ir ao canal" :
+                "OK assistir    ·    Segure OK para versões    ·    ☰ favoritar");
         adapter.notifyDataSetChanged();
-        grid.scrollToPosition(0);
+        channelList.scrollToPosition(Math.max(0, Math.min(rememberedChannel, list.size() - 1)));
         if (list.isEmpty()) {
-            status.setText(FAV.equals(bucket) ? "Nenhum favorito ainda.\nNo cartão do canal, aperte ☰ (menu) para favoritar."
+            status.setText(FAV.equals(bucket) ? "Nenhum favorito ainda.\nNa linha do canal, aperte ☰ (menu) para favoritar."
                     : RECENT.equals(bucket) ? "Os canais que você assistir aparecem aqui." : "Nenhum canal nesta categoria.");
             status.setVisibility(View.VISIBLE);
-        } else status.setVisibility(View.GONE);
+        } else {
+            status.setVisibility(View.GONE);
+            int position = Math.max(0, Math.min(rememberedChannel, list.size() - 1));
+            Channels.Channel ch = list.get(position);
+            preview.show(playable(ch), ch.logo, false, null);
+        }
     }
 
-    private void focusGrid() {
-        if (shown.isEmpty()) return;
-        grid.post(() -> {
-            RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(0);
-            if (vh != null) vh.itemView.requestFocus();
-        });
+    private int entryCount() { return network != null && networkRegion == null ? regions.size() : shown.size(); }
+
+    private void focusChannels() {
+        if (entryCount() > 0) channelList.focusPosition(rememberedChannel);
+    }
+
+    private void openNetwork(Channels.Channel channel, int position) {
+        network = channel;
+        networkRegion = null;
+        rememberedNetwork = position;
+        rememberedChannel = 0;
+        regionStates = Channels.macroRegions(channel);
+        regions = new ArrayList<>(regionStates.keySet());
+        affiliates.clear();
+        String preferred = Channels.region(a);
+        for (int i = 0; i < regions.size(); i++) {
+            if (regions.get(i).equals(Channels.macroRegion(preferred))) { rememberedChannel = i; break; }
+        }
+        showList();
+        focusChannels();
+    }
+
+    private List<Channels.Channel> inRegion(String region) {
+        List<Channels.Channel> list = affiliates.get(region);
+        if (list == null) {
+            list = new ArrayList<>();
+            for (String uf : regionStates.get(region)) list.addAll(Channels.regionalAffiliates(network, uf));
+            java.util.Collections.sort(list, Channels::compareArtwork);
+            affiliates.put(region, list);
+        }
+        return list;
+    }
+
+    private void openRegion(int position) {
+        rememberedRegion = position;
+        networkRegion = regions.get(position);
+        inRegion(networkRegion);
+        rememberedChannel = 0;
+        showList();
+        focusChannels();
+    }
+
+    boolean backFromList(View focus) {
+        return HomeActivity.isInside(focus, channelList) && backInList();
+    }
+
+    private boolean backInList() {
+        if (network == null) return false;
+        if (networkRegion != null) { networkRegion = null; rememberedChannel = rememberedRegion; }
+        else { network = null; rememberedChannel = rememberedNetwork; }
+        showList();
+        focusChannels();
+        return true;
+    }
+
+    private Item playable(Channels.Channel channel) {
+        if (networkRegion == null) return Channels.asItem(a, channel);
+        Channels.Prefs prefs = Channels.prefs(a);
+        String preferred = prefs.channelQuality(channel.key);
+        return Channels.asItem(channel, Channels.pick(channel, channel.variants.get(0).uf, preferred == null ? prefs.quality() : preferred));
     }
 
     // ---------------------------------------------------------------- reprodução
 
     void play(List<Channels.Channel> list, int index, Item forced) {
+        preview.clear();
         List<PlayQueue.Entry> q = new ArrayList<>();
         for (int i = 0; i < list.size(); i++) {
-            Item it = i == index && forced != null ? forced : Channels.asItem(a, list.get(i));
+            Item it = i == index && forced != null ? forced : playable(list.get(i));
             q.add(PlayQueue.Entry.live(it));
         }
         PlayQueue.set(q, index);
@@ -406,7 +465,7 @@ public class ChannelsScreen implements Screen {
         Toast.makeText(a, on ? ch.name + " nos favoritos" : ch.name + " saiu dos favoritos", Toast.LENGTH_SHORT).show();
         int pos = shown.indexOf(ch);
         updateCategoryCounts();
-        if (FAV.equals(bucket) && !on) { showList(); focusGrid(); }
+        if (FAV.equals(bucket) && !on) { showList(); focusChannels(); }
         else if (pos >= 0) adapter.notifyItemChanged(pos);
     }
 
@@ -418,52 +477,98 @@ public class ChannelsScreen implements Screen {
         }
     }
 
-    class Grid extends RecyclerView.Adapter<Grid.VH> {
-        class VH extends RecyclerView.ViewHolder { final ChannelCard card; VH(ChannelCard c) { super(c); card = c; } }
+    private final class ChannelAdapter extends RecyclerView.Adapter<ChannelAdapter.Holder> {
+        final class Holder extends RecyclerView.ViewHolder {
+            final ChannelListRow row;
+            Holder(ChannelListRow row) { super(row); this.row = row; }
+        }
 
         @NonNull @Override
-        public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            ChannelCard card = new ChannelCard(a);
-            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(Ui.MATCH, Ui.dp(a, 108));
-            int m = Ui.dp(a, 5);
-            lp.setMargins(m, m, m, m);
-            card.setLayoutParams(lp);
-            VH vh = new VH(card);
-            card.setOnClickListener(v -> {
-                int position = vh.getBindingAdapterPosition();
+        public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            ChannelListRow row = new ChannelListRow(a);
+            RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(Ui.MATCH, Ui.dp(a, 50));
+            params.bottomMargin = Ui.dp(a, 6);
+            row.setLayoutParams(params);
+            Holder holder = new Holder(row);
+            row.setOnClickListener(v -> {
+                int position = holder.getBindingAdapterPosition();
                 if (position == RecyclerView.NO_POSITION) return;
-                List<Channels.Channel> active = shown;
-                Channels.Channel channel = active.get(position);
-                if ("abertos".equals(bucket) && channel.broadcaster)
-                    ChannelDialogs.affiliates(a, channel, item -> play(active, position, item));
-                else play(active, position, null);
+                if (network != null && networkRegion == null) { openRegion(position); return; }
+                Channels.Channel channel = shown.get(position);
+                if (network == null && "abertos".equals(bucket) && channel.broadcaster)
+                    openNetwork(channel, position);
+                else play(shown, position, null);
             });
-            card.setOnLongClickListener(v -> {
-                int p = vh.getBindingAdapterPosition();
-                if (p == RecyclerView.NO_POSITION) return true;
-                ChannelDialogs.versions(a, shown.get(p), () -> notifyItemChanged(p), it -> play(shown, p, it));
+            row.setOnLongClickListener(v -> {
+                int p = holder.getBindingAdapterPosition();
+                if (p == RecyclerView.NO_POSITION || (network != null && networkRegion == null)) return false;
+                List<Channels.Channel> active = shown;
+                ChannelDialogs.versions(a, active.get(p), () -> notifyItemChanged(p), item -> play(active, p, item));
                 return true;
             });
-            card.setOnKeyListener((v, code, ev) -> {
-                if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
-                int p = vh.getBindingAdapterPosition();
+            row.setOnFocusChangeListener((v, focused) -> {
+                if (focused) showFocused(holder, holder.getBindingAdapterPosition());
+                else preview.clearFor(holder.row);
+            });
+            row.setOnKeyListener((v, code, event) -> {
+                if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+                int p = holder.getBindingAdapterPosition();
                 if (p == RecyclerView.NO_POSITION) return false;
-                if (code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_BOOKMARK || code == KeyEvent.KEYCODE_PROG_YELLOW) { toggleFavorite(shown.get(p)); return true; }
-                if (code == KeyEvent.KEYCODE_INFO || code == KeyEvent.KEYCODE_PROG_BLUE) { v.performLongClick(); return true; }
-                if(code==KeyEvent.KEYCODE_DPAD_UP&&p<4&&focusActiveChip())return true;
-                if (code == KeyEvent.KEYCODE_DPAD_LEFT && p % 4 == 0) { focusActiveCategory(); return true; }
+                if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (!backInList()) focusActiveCategory();
+                    return true;
+                }
+                if (code == KeyEvent.KEYCODE_DPAD_UP && p == 0 && focusActiveChip()) return true;
+                if (code == KeyEvent.KEYCODE_DPAD_RIGHT && network != null && networkRegion == null) {
+                    openRegion(p);
+                    return true;
+                }
+                if (code == KeyEvent.KEYCODE_DPAD_RIGHT && network == null && "abertos".equals(bucket) && shown.get(p).broadcaster) {
+                    openNetwork(shown.get(p), p);
+                    return true;
+                }
+                if (network != null && networkRegion == null) return false;
+                if (code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_BOOKMARK || code == KeyEvent.KEYCODE_PROG_YELLOW) {
+                    toggleFavorite(shown.get(p));
+                    return true;
+                }
+                if (code == KeyEvent.KEYCODE_INFO || code == KeyEvent.KEYCODE_PROG_BLUE) return row.performLongClick();
                 return false;
             });
-            return vh;
+            return holder;
         }
 
-        @Override
-        public void onBindViewHolder(@NonNull VH h, int position) {
-            Channels.Channel ch = shown.get(position);
-            h.card.bind(ch, Channels.asItem(a, ch), Channels.prefs(a).isFavorite(ch.key));
+        private void showFocused(Holder holder, int position) {
+            if (position == RecyclerView.NO_POSITION || position >= entryCount()) return;
+            rememberedChannel = position;
+            if (network != null && networkRegion == null) {
+                String region = regions.get(position);
+                preview.region(network.name, region, regionStates.get(region), inRegion(region), network.logo, holder.row);
+            } else {
+                Channels.Channel ch = shown.get(position);
+                preview.show(playable(ch), ch.logo, !Channels.ADULT.equals(ch.bucket), holder.row);
+            }
         }
 
-        @Override public int getItemCount() { return shown.size(); }
+        @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
+            if (network != null && networkRegion == null) {
+                String region = regions.get(position);
+                holder.row.bindRegion(region, android.text.TextUtils.join(" · ", regionStates.get(region)),
+                        inRegion(region).size(), Channels.bucket(network.bucket).color);
+            } else {
+                Channels.Channel ch = shown.get(position);
+                Item item = playable(ch);
+                int regionCount = network == null && "abertos".equals(bucket) && ch.broadcaster
+                        ? Channels.macroRegions(ch).size() : 0;
+                String subtitle = regionCount > 0
+                        ? regionCount + (regionCount == 1 ? " região ›" : " regiões ›")
+                        : (item.subtitle == null ? "Ao vivo" : item.subtitle);
+                holder.row.bind(ch, item, Channels.prefs(a).isFavorite(ch.key), subtitle);
+            }
+            if (holder.row.hasFocus()) showFocused(holder, position);
+        }
+
+        @Override public int getItemCount() { return entryCount(); }
     }
 
     private boolean focusActiveChip() {
@@ -480,48 +585,26 @@ public class ChannelsScreen implements Screen {
         if (cats.getChildCount() > 0) cats.getChildAt(0).requestFocus();
     }
 
-    // ---------------------------------------------------------------- guia completo
-
-    private void showGuide(boolean show) {
-        if (show) {
-            if (guide == null) { guide = new GuideScreen(a); guideBox.addView(guide.view(), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH)); }
-            guideBox.setVisibility(View.VISIBLE);
-            main.setVisibility(View.GONE);
-            guide.onShow();
-            guideBox.post(guide::focusDefault);
-        } else {
-            guideBox.setVisibility(View.GONE);
-            main.setVisibility(View.VISIBLE);
-            focusDefault();
-        }
-    }
-
     @Override
     public void focusDefault() {
-        if (guideBox.getVisibility() == View.VISIBLE && guide != null) { guide.focusDefault(); return; }
-        if (!shown.isEmpty()) focusGrid();
+        if (entryCount() > 0) focusChannels();
         else focusActiveCategory();
     }
 
     @Override
     public boolean onBack() {
-        if (guideBox.getVisibility() == View.VISIBLE) {
-            if (guide != null && guide.onBack()) return true;
-            showGuide(false);
-            return true;
-        }
+        if (backInList()) return true;
         View f = a.getCurrentFocus();
-        if (f != null && HomeActivity.isInside(f, grid)) { focusActiveCategory(); return true; }
+        if (f != null && HomeActivity.isInside(f, channelList)) { focusActiveCategory(); return true; }
         return false;
     }
 
     @Override
     public void onResume() {
-        if (guide != null && guideBox.getVisibility() == View.VISIBLE) guide.onResume();
         if (lineup == null) return;
         // Recentes e favoritos mudam depois de assistir.
         updateCategoryCounts();
-        if (RECENT.equals(bucket) || FAV.equals(bucket)) { boolean had = grid.hasFocus(); showList(); if (had) focusGrid(); }
+        if (RECENT.equals(bucket) || FAV.equals(bucket)) { boolean had = channelList.hasFocus(); showList(); if (had) focusChannels(); }
         else adapter.notifyDataSetChanged();
     }
 
@@ -529,6 +612,6 @@ public class ChannelsScreen implements Screen {
     public void onDestroy() {
         token++;
         ui.removeCallbacksAndMessages(null);
-        if (guide != null) guide.onDestroy();
+        preview.dispose();
     }
 }

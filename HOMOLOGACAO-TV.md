@@ -4,11 +4,19 @@
 
 O app tem um único pacote Android. Kotlin e Compose for TV são a direção das telas para Android TV, Google TV, TV Box Android e Fire TV com Fire OS compatível. Media3 ExoPlayer continua responsável pelo vídeo, pelo áudio e pelas legendas. A tela de acesso é a primeira tela em Compose. A evolução de catálogo, detalhes, conta e controles do player acontece no mesmo app, módulo por módulo, com validação de foco e regressão de desempenho em cada etapa.
 
-A tela de acesso usa área segura de 5%, foco explícito e ajuste de altura. O perfil autenticado define se o app abre o catálogo ou a conta vencida. A entrada abre o app após validar o perfil. O catálogo é carregado pelas telas existentes, fora da etapa de autenticação. Login, sessão e teste continuam usando a API canônica.
+A tela de acesso usa área segura de 5%, foco explícito e ajuste de altura. O perfil autenticado define se o app abre o catálogo ou a conta vencida. A entrada abre o app após validar o perfil. Após a autenticação, Filmes, Séries e Canais são preparados antes do Início. Login, sessão e teste continuam usando a API canônica.
 
 Filmes e Séries têm uma única barra de plataformas. Em Todos, o usuário percorre as prateleiras de gêneros pelo controle. Power Rangers, audiobooks, cursos, novelas SBT Internacional e categorias gerais de legendados ficam após os gêneros. No Início, Coletâneas de filmes reúne títulos do catálogo por coleção de origem ou franquia identificada, a partir de dois títulos. O perfil econômico limita o tamanho decodificado das imagens e o buffer máximo. A escolha inicial usa a sinalização de baixa RAM e os limites de memória do Android. CPU, GPU, codecs e medições físicas entram na calibração posterior.
 
 O player usa HTTPS nas rotas de reprodução e bloqueia redirecionamentos entre protocolos. Mede o primeiro quadro, envia atividade e falhas terminais pelo contrato existente e limita a fila de telemetria. Um erro na janela ao vivo permite nova tentativa antes da sequência de rotas alternativas e reconexão. Os dados vão para o backend como eventos autenticados. O campo de tempo inicial já aceito pelo painel é usado para canais ao vivo. Ainda é necessário validar o fluxo no painel com uma sessão de teste autorizada.
+
+## Inicialização e Kids na versão 3.6.8
+
+Após validar a sessão, o indicador sobe ponto a ponto e só alcança 30%, 60% e 100% com as etapas confirmadas. Ao concluir, o app entra sozinho. Falhas transitórias são retomadas automaticamente com intervalo crescente, e o indicador continua mostrando a atividade enquanto aguarda. O acesso vencido abre Planos.
+
+O perfil econômico carrega um catálogo por vez e antecipa até 13 imagens, e o perfil comum carrega até dois em paralelo e antecipa até 21 imagens. As demais capas carregam sob demanda. Testar o comportamento em Android TV, TV Box e Fire TV com Wi-Fi normal, lento e após desconectar e reconectar a rede durante a preparação.
+
+No Kids, conferir a prateleira de canais infantis no mesmo painel dos temas, navegação com D-pad, reprodução ao vivo e retorno de filmes ou desenhos sem perder o foco.
 
 ## Metas propostas
 

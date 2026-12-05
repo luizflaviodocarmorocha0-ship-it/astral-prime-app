@@ -56,6 +56,7 @@ public class DetailActivity extends Activity {
     private String seriesCover;
     private int seriesGenreMask;
     private String resumeEpisode;
+    private boolean playNow;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -68,7 +69,10 @@ public class DetailActivity extends Activity {
         ext = i.getStringExtra("ext");
         image = i.getStringExtra("image");
         categoryId = i.getStringExtra("cat");
-        if (savedInstanceState == null) resumeEpisode = i.getStringExtra("resume_episode");
+        if (savedInstanceState == null) {
+            resumeEpisode = i.getStringExtra("resume_episode");
+            playNow = i.getBooleanExtra("play_now", false);
+        }
         boolean series = "series".equals(type);
         compact = getResources().getConfiguration().screenHeightDp < 480;
 
@@ -204,7 +208,7 @@ public class DetailActivity extends Activity {
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
                     if (e.code == 401) { Nav.login(this); return; }
-                    if ("movie".equals(type)) return; // o filme ainda pode tocar sem os detalhes
+                    if ("movie".equals(type)) { playIfRequested(); return; }
                     error.setText(e.getMessage());
                     error.setVisibility(View.VISIBLE);
                 });
@@ -255,6 +259,14 @@ public class DetailActivity extends Activity {
         trailerBtn.setVisibility(trailer.isEmpty() ? View.GONE : View.VISIBLE);
         if ("series".equals(type)) bindSeries(j);
         else kicker.setText(("Filme" + (firstGenre.isEmpty() ? "" : " · " + firstGenre)).toUpperCase(Locale.ROOT));
+        playIfRequested();
+    }
+
+    private void playIfRequested() {
+        if (!playNow) return;
+        playNow = false;
+        if ("series".equals(type)) playSeriesDefault();
+        else playMovie();
     }
 
     private void openTrailer() {

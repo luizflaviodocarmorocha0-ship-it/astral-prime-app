@@ -83,6 +83,7 @@ public final class Channels {
     private static String bucketOf(String categoryName, boolean adult, String channelName) {
         if (adult) return ADULT;
         String cat = fold(categoryName), name = fold(channelName);
+        if (has(name, "copinha")) return "esportes";
         String byCat = null, byName = null;
         if (!cat.isEmpty() && !GENERIC.matcher(cat).matches())
             for (Bucket b : BUCKETS) if (b.category != null && b.category.matcher(cat).find()) { byCat = b.id; break; }
@@ -109,22 +110,22 @@ public final class Channels {
     /** Estados e cidades (nome exibido = apelidos), igual ao guia do player web. */
     public static final State[] STATES = {
             new State("AM", "Amazonas", "amazonas,am", "Manaus=manaus"),
-            new State("PA", "Pará", "para,pa", "Belém=belem"),
+            new State("PA", "Pará", "para,pa,tapajos", "Belém=belem"),
             new State("AC", "Acre", "acre,ac", "Rio Branco=rio branco"),
             new State("RO", "Rondônia", "rondonia,ro", "Porto Velho=porto velho", "Ji-Paraná=ji parana"),
             new State("RR", "Roraima", "roraima,rr", "Boa Vista=boa vista"),
             new State("AP", "Amapá", "amapa,ap", "Macapá=macapa"),
-            new State("TO", "Tocantins", "tocantins,to", "Palmas=palmas", "Gurupi=gurupi"),
-            new State("BA", "Bahia", "bahia,ba", "Salvador=salvador", "Itabuna=itabuna"),
+            new State("TO", "Tocantins", "tocantins,to", "Palmas=palmas", "Gurupi=gurupi", "Araguaína=araguaina"),
+            new State("BA", "Bahia", "bahia,ba,subae,tv sudoeste", "Salvador=salvador", "Itabuna=itabuna", "Vitória da Conquista=vitoria da conquista"),
             new State("PE", "Pernambuco", "pernambuco,pe", "Recife=recife"),
             new State("CE", "Ceará", "ceara,ce", "Fortaleza=fortaleza"),
             new State("MA", "Maranhão", "maranhao,ma", "São Luís=sao luis"),
             new State("PI", "Piauí", "piaui,pi", "Teresina=teresina"),
             new State("RN", "Rio Grande do Norte", "rio grande do norte,rn", "Natal=natal"),
-            new State("PB", "Paraíba", "paraiba,pb", "João Pessoa=joao pessoa"),
+            new State("PB", "Paraíba", "paraiba,pb,tv tambau,arapuan", "João Pessoa=joao pessoa"),
             new State("AL", "Alagoas", "alagoas,al", "Maceió=maceio"),
             new State("SE", "Sergipe", "sergipe,se", "Aracaju=aracaju"),
-            new State("GO", "Goiás", "goias,go", "Goiânia=goiania"),
+            new State("GO", "Goiás", "goias,go", "Goiânia=goiania", "Anápolis=anapolis", "Catalão=catalao", "Itumbiara=itumbiara", "Jataí=jatai", "Luziânia=luziania"),
             new State("MT", "Mato Grosso", "mato grosso,mt", "Cuiabá=cuiaba", "Juara=juara", "Juína=juina"),
             new State("MS", "Mato Grosso do Sul", "mato grosso do sul,ms,morena", "Campo Grande=campo grande"),
             new State("DF", "Distrito Federal", "distrito federal,df", "Brasília=brasilia"),
@@ -150,14 +151,17 @@ public final class Channels {
     }
 
     private static final Pattern IDENTITY = Pattern.compile("^(.*?)(?:\\s+(uhd|4k|fhd|hd|sd)(?:\\s*(?:h26[45][0-9]*|hevc|[0-9]+(?:fps)?|fps))*)$");
-    private static final Pattern AFFILIATE = Pattern.compile("^(rbs|nsc|rpc|eptv|inter tv|rede amazonica|tv (anhanguera|morena|centro america|integracao|liberal|bahia|verdes mares|cabo branco|paraiba|sergipe|mirante|rio sul|vanguarda|fronteira|tem|gazeta es|tribuna))\\b");
+    private static final Pattern AFFILIATE = Pattern.compile("^(rbs|nsc|rpc|eptv|inter tv|rede amazonica|anhanguera|(?:tv|tva) anhanguera|(?:tv )?(?:grande rio|sao francisco)|tv (subae|sudoeste|tapajos|anhanguera|morena|centro america|integracao|liberal|bahia|verdes mares|cabo branco|paraiba|sergipe|mirante|rio sul|vanguarda|fronteira|tem|gazeta es|tribuna))\\b");
 
     static String fold(String s) {
         return Ui.norm(s).replace("&", " e ").replaceAll("[^a-z0-9+]+", " ").trim();
     }
 
     static String[] identity(String name) {
-        String text = fold(name);
+        String text = fold(name).replace("anhaguera", "anhanguera");
+        text = text.replaceFirst("^(?:br|brasil) +", "")
+                .replaceFirst("^(?:tv )?record *tv\\b", "record")
+                .replaceFirst("^(?:tv )?globo *tv\\b", "globo");
         Matcher m = IDENTITY.matcher(text);
         String q = "", fam = text;
         if (m.matches()) { fam = m.group(1); q = "4k".equals(m.group(2)) ? "4K" : m.group(2).toUpperCase(Locale.ROOT); if (q.equals("UHD")) q = "4K"; }
@@ -174,17 +178,48 @@ public final class Channels {
 
     private static boolean has(String text, String alias) { return (" " + text + " ").contains(" " + alias + " "); }
 
+    // Afiliadas da lista oficial da Record que podem vir sem a marca no título.
+    private static final String[][] RECORD_AFFILIATES = {
+            {"thathi", "SP"}, {"correio", "PB"}, {"guararapes", "PE"}, {"pajucara", "AL"},
+            {"atalaia", "SE"}, {"antena 10", "PI"}, {"tropical", "RN"}, {"cidade fortaleza", "CE"},
+            {"cidade sao luis", "MA"}, {"vitoria", "ES"}, {"equinocio", "AP"},
+            {"sic tv", "RO"}, {"imperial", "RR"}, {"ric", "PR"}, {"ndtv", "SC"}
+    };
+
+    private static String recordAffiliateState(String name) {
+        String label = name.startsWith("tv ") ? name.substring(3) : name;
+        for (String[] affiliate : RECORD_AFFILIATES)
+            if (label.equals(affiliate[0]) || label.startsWith(affiliate[0] + " ")) return affiliate[1];
+        return null;
+    }
+
+    static boolean premium(String name) { return has(fold(name), "premium"); }
+
+    static boolean premium(Channel channel) {
+        if (premium(channel.name)) return true;
+        for (String category : channel.serverCategories) if (premium(category)) return true;
+        return false;
+    }
+
     /** Emissora aberta com afiliadas regionais (globo, sbt, record, band) ou null. */
     static String broadcaster(String family) {
+        if (has(family, "copinha")) return null;
+        if (has(family, "redetv") || has(family, "rede tv")) return "redetv";
+        // Atalho do guia para sinais com o nome Gazeta, que podem ter redes distintas.
+        if (family.matches("^(?:tv )?gazeta\\b.*")) return "gazeta";
+        if (family.matches("^(?:tv )?(aratu|jangadeiro|tambau)\\b.*")
+                || (has(family, "sbt") && !family.matches(".*\\b(news|novelas|kids|show)\\b.*"))) return "sbt";
+        if (!has(family, "news") && (recordAffiliateState(family) != null
+                || has(family, "record") || has(family, "recordtv") || has(family, "tvrecord"))) return "record";
+        if (family.matches("^(?:tv )?(?:cultura|miramar cultura)\\b.*") || family.endsWith(" cultura")) return "cultura";
         if (AFFILIATE.matcher(family).find()) return "globo";
         if (family.matches("^(tv )?globo\\b.*") && !has(family, "news") && !has(family, "now") && !family.contains("globoplay")) return "globo";
-        if (family.matches("^sbt\\b.*") && !family.matches(".*\\b(news|novelas|kids|show)\\b.*")) return "sbt";
-        if (family.matches("^record\\b.*") && !has(family, "news")) return "record";
+        if (family.matches("^tv brasil\\b.*")) return "tvbrasil";
         if (family.matches("^band\\b.*") && !family.matches(".*\\b(news|sports?)\\b.*")) return "band";
         return null;
     }
 
-    private static final String[] BROADCASTER_LABEL = {"globo", "TV Globo", "sbt", "SBT", "record", "Record TV", "band", "Band"};
+    private static final String[] BROADCASTER_LABEL = {"globo", "TV Globo", "sbt", "SBT", "record", "Record TV", "band", "Band", "redetv", "RedeTV!", "cultura", "TV Cultura", "tvbrasil", "TV Brasil", "gazeta", "TV Gazeta"};
 
     static String broadcasterLabel(String id) {
         for (int i = 0; i < BROADCASTER_LABEL.length; i += 2) if (BROADCASTER_LABEL[i].equals(id)) return BROADCASTER_LABEL[i + 1];
@@ -193,6 +228,7 @@ public final class Channels {
 
     /** {uf, cidade} encontrados no nome, ou null (localidade incerta fica "Nacional"). */
     static String[] location(String family) {
+        if (family.matches("^(?:tv )?grande rio\\b.*")) return new String[]{"PE", "Petrolina"};
         String bestUf = null, bestCity = ""; int bestLen = 0;
         for (State s : STATES) {
             for (String[] c : s.cities) for (int i = 1; i < c.length; i++)
@@ -202,7 +238,12 @@ public final class Channels {
         }
         if (bestUf != null) return new String[]{bestUf, bestCity};
         for (State s : STATES) for (String a : s.aliases) if (a.length() <= 3 && has(family, a)) return new String[]{s.uf, ""};
-        return null;
+        if (family.matches("^(?:tv )?gazeta (?:sul|norte|noroeste|vitoria)\\b.*")) return new String[]{"ES", ""};
+        if (family.matches("^(?:tv )?aratu\\b.*") || family.matches("^(?:tv )?sao francisco\\b.*")) return new String[]{"BA", ""};
+        if (family.matches("^(?:tv )?jangadeiro\\b.*")) return new String[]{"CE", ""};
+        if (family.matches("^(?:tv )?(?:tambau|miramar cultura)\\b.*")) return new String[]{"PB", ""};
+        String recordState = recordAffiliateState(family);
+        return recordState == null ? null : new String[]{recordState, ""};
     }
 
     // ---------------------------------------------------------------- modelo
@@ -266,6 +307,61 @@ public final class Channels {
             }
             return out;
         }
+    }
+
+    static String macroRegion(String uf) {
+        if (uf == null || uf.isEmpty()) return "Nacional";
+        if ("SP RJ MG ES".contains(uf) && uf.length() == 2) return "Sudeste";
+        if ("PR SC RS".contains(uf) && uf.length() == 2) return "Sul";
+        if ("MA PI CE RN PB PE AL SE BA".contains(uf) && uf.length() == 2) return "Nordeste";
+        if ("AC AP AM PA RO RR TO".contains(uf) && uf.length() == 2) return "Norte";
+        if ("GO MT MS DF".contains(uf) && uf.length() == 2) return "Centro-Oeste";
+        return "Sem região informada";
+    }
+
+    static Map<String, List<String>> macroRegions(Channel network) {
+        Map<String, List<String>> regions = new LinkedHashMap<>();
+        List<String> ufs = network.regions();
+        for (String region : new String[]{"Sudeste", "Sul", "Nordeste", "Norte", "Centro-Oeste", "Nacional", "Sem região informada"}) {
+            List<String> available = new ArrayList<>();
+            for (String uf : ufs) if (region.equals(macroRegion(uf))) available.add(uf);
+            if (!available.isEmpty()) regions.put(region, available);
+        }
+        return regions;
+    }
+
+    /** Filtra somente versões da UF escolhida e agrupa as qualidades da mesma afiliada. */
+    static List<Channel> regionalAffiliates(Channel network, String uf) {
+        Map<String, Channel> matches = new LinkedHashMap<>();
+        for (Variant variant : network.variants) {
+            if (!eq(variant.uf, uf)) continue;
+            String family = identity(variant.item.name)[0];
+            if ("b:gazeta".equals(network.key)) {
+                family = family.replaceFirst("^tv ", "")
+                        .replaceFirst(" (?:espirito santo )?es$", "")
+                        .replaceFirst(" espirito santo$", "");
+            }
+            Channel affiliate = matches.get(family);
+            if (affiliate == null) {
+                affiliate = new Channel(network.key, cleanName(variant.item.name), network.bucket, true);
+                affiliate.number = network.number;
+                matches.put(family, affiliate);
+            }
+            if (missingLogo(affiliate.logo) && !missingLogo(variant.item.image)) affiliate.logo = variant.item.image;
+            affiliate.variants.add(variant);
+        }
+        List<Channel> channels = new ArrayList<>(matches.values());
+        Collections.sort(channels, (a, b) -> {
+            int artwork = compareArtwork(a, b);
+            return artwork != 0 ? artwork : a.name.compareToIgnoreCase(b.name);
+        });
+        return channels;
+    }
+
+    private static boolean missingLogo(String logo) { return logo == null || logo.trim().isEmpty(); }
+
+    static int compareArtwork(Channel left, Channel right) {
+        return Boolean.compare(missingLogo(left.logo), missingLogo(right.logo));
     }
 
     static boolean eq(String a, String b) { return a == null ? b == null || b.isEmpty() : a.equals(b); }
@@ -343,26 +439,30 @@ public final class Channels {
         Map<String, Channel> map = new LinkedHashMap<>();
         Map<String, String> famOf = new HashMap<>();
         List<Object[]> sources = new ArrayList<>();
-        for (Category cat : s.categories) for (Item it : s.items(cat.id)) sources.add(new Object[]{it, cat, false});
         for (Category cat : s.adult) for (Item it : s.items(cat.id)) sources.add(new Object[]{it, cat, true});
+        for (Category cat : s.categories) for (Item it : s.items(cat.id)) sources.add(new Object[]{it, cat, false});
         Set<String> seenIds = new java.util.HashSet<>();
         for (Object[] src : sources) {
             Item it = (Item) src[0]; Category cat = (Category) src[1]; boolean adult = (Boolean) src[2];
             if (!seenIds.add(it.id)) continue;
             String[] id = identity(it.name);
             String fam = id[0], q = id[1];
-            String brand = adult ? null : broadcaster(fam);
-            String uf = null, city = "";
-            if (brand != null) { String[] loc = location(fam); if (loc != null) { uf = loc[0]; city = loc[1]; } }
             String bucket = bucketOf(cat.name, adult, it.name);
+            String brand = adult || "esportes".equals(bucket) || "noticias".equals(bucket)
+                    || "infantil".equals(bucket) ? null : broadcaster(fam);
+            String uf = null, city = "";
+            if (brand != null) {
+                String[] loc = location(fam);
+                if (loc != null) { uf = loc[0]; city = loc[1]; }
+            }
             String key;
             String display;
-            if (!group) { key = "i:" + it.id; display = it.name; }
-            else if (brand != null) { key = "b:" + brand; display = broadcasterLabel(brand); bucket = "abertos"; }
+            if (brand != null) { key = "b:" + brand; display = broadcasterLabel(brand); bucket = "abertos"; }
+            else if (!group) { key = "i:" + it.id; display = cleanName(it.name); }
             else { key = (adult ? "a:" : "c:") + fam; display = adult ? cleanName(it.name) : prettyName(it.name, fam); }
             Channel ch = map.get(key);
             if (ch == null) {
-                ch = new Channel(key, display, bucket, brand != null && group);
+                ch = new Channel(key, display, bucket, brand != null);
                 map.put(key, ch);
                 famOf.put(key, fam);
             }
@@ -377,7 +477,7 @@ public final class Channels {
         for (Channel ch : map.values()) {
             Collections.sort(ch.variants, (a, b) -> b.rank != a.rank ? b.rank - a.rank : (a.hevc == b.hevc ? 0 : a.hevc ? 1 : -1));
             String logo = ADULT.equals(ch.bucket) ? null : Logos.channel(ch.broadcaster ? ch.name : ch.variants.get(0).item.name);
-            if (logo == null) for (Variant v : ch.variants) if (v.item.image != null) { logo = v.item.image; break; }
+            if (logo == null) for (Variant v : ch.variants) if (!missingLogo(v.item.image)) { logo = v.item.image; break; }
             ch.logo = logo;
             buckets.get(ch.bucket).add(ch);
         }
@@ -420,6 +520,7 @@ public final class Channels {
     /** Nome do canal sem selos de qualidade/codec ("SporTV FHD H265" → "SporTV"). */
     static String cleanName(String name) {
         if (name == null) return "";
+        name = name.replaceAll("(?i)\\b(4K|UHD|FHD|HD|SD)[0-9]+\\b", "$1");
         String n = name.replaceAll("(?i)[\\[(]?\\b(UHD|4K|FHD|FULL ?HD|HD|SD|H\\.?26[45]\\d*|HEVC|\\d+ ?FPS|FPS)\\b[\\])]?", " ")
                 .replaceAll("[²³¹*|]+", " ").replaceAll("\\s+", " ").trim();
         n = n.replaceAll("[\\s\\-:|]+$", "").trim();
@@ -474,10 +575,11 @@ public final class Channels {
         it.type = "live";
         it.id = v.item.id;
         it.name = ch.name;
-        it.image = ch.broadcaster && v.item.image != null ? v.item.image : ch.logo;
+        it.image = ch.logo != null ? ch.logo : v.item.image;
         it.categoryId = v.item.categoryId;
         it.num = String.valueOf(ch.number);
         it.channelKey = ch.key;
+        it.adult = ADULT.equals(ch.bucket);
         it.quality = v.quality;
         if (ch.broadcaster) it.subtitle = v.city != null && !v.city.isEmpty() ? v.city : (v.uf == null ? null : regionLabel(v.uf));
         return it;
@@ -535,16 +637,28 @@ public final class Channels {
             return now;
         }
 
-        public List<String> recents() { return list("recent"); }
-        public void touch(String key) {
-            if (key == null) return;
-            List<String> l = recents();
+        public List<String> recents(Lineup lineup) {
+            List<String> visible = new ArrayList<>();
+            for (String key : list("recent"))
+                if (!key.startsWith("a:") && !isAdultChannel(lineup, key)) visible.add(key);
+            return visible;
+        }
+
+        public void touch(PlayQueue.Entry entry) {
+            String key = entry.channelKey;
+            if (key == null || entry.adult || key.startsWith("a:") || isAdultChannel(current, key)) return;
+            List<String> l = recents(current);
             l.remove(key);
             l.add(0, key);
             while (l.size() > 20) l.remove(l.size() - 1);
             putList("recent", l);
             sp.edit().putString("last", key).apply();
         }
+    }
+
+    private static boolean isAdultChannel(Lineup lineup, String key) {
+        Channel channel = lineup == null ? null : lineup.byKey.get(key);
+        return channel != null && ADULT.equals(channel.bucket);
     }
 
     public static Prefs prefs(Context c) {

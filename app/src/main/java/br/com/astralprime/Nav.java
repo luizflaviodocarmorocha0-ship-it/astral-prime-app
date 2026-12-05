@@ -37,7 +37,7 @@ public final class Nav {
                 if (it.subtitle != null && it.subtitle.contains(" · "))
                     series.name = it.subtitle.substring(0, it.subtitle.indexOf(" · "));
             }
-            openDetail(a, series, it.id);
+            openDetail(a, series, it.id, false);
             return;
         }
         if (it.resumeMs > 0 && "movie".equals(it.type)) {
@@ -55,12 +55,18 @@ public final class Nav {
     }
 
     public static void detail(Activity a, Item it) {
-        openDetail(a, it, null);
+        openDetail(a, it, null, false);
     }
 
-    private static void openDetail(Activity a, Item it, String resumeEpisode) {
+    static void playTitle(Activity a, Item item) {
+        if (item.resumeMs > 0) open(a, item, java.util.Collections.singletonList(item), 0);
+        else openDetail(a, item, null, true);
+    }
+
+    private static void openDetail(Activity a, Item it, String resumeEpisode, boolean playNow) {
         Intent i = new Intent(a, DetailActivity.class);
         if (resumeEpisode != null) i.putExtra("resume_episode", resumeEpisode);
+        if (playNow) i.putExtra("play_now", true);
         i.putExtra("type", it.type);
         i.putExtra("id", it.id);
         i.putExtra("name", it.name);

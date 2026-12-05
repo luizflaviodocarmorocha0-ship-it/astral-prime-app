@@ -77,7 +77,16 @@ public class NumberZap extends FrameLayout {
 
     private List<Channels.Channel> matches() {
         Channels.Lineup l = Channels.current();
-        return l == null ? new java.util.ArrayList<>() : l.startingWith(digits);
+        if (l == null) return java.util.Collections.emptyList();
+        List<Channels.Channel> visible = new java.util.ArrayList<>();
+        for (Channels.Channel channel : l.startingWith(digits))
+            if (canTune(channel)) visible.add(channel);
+        return visible;
+    }
+
+    private boolean canTune(Channels.Channel channel) {
+        return !Channels.ADULT.equals(channel.bucket)
+                || (Channels.prefs(getContext()).showAdult() && Store.adultUnlocked());
     }
 
     private void render() {
@@ -135,7 +144,7 @@ public class NumberZap extends FrameLayout {
         Channels.Lineup l = Channels.current();
         if (l == null || digits.isEmpty()) return null;
         Channels.Channel exact = l.byNumber(Integer.parseInt(digits));
-        if (exact != null) return exact;
+        if (exact != null && canTune(exact)) return exact;
         return m.isEmpty() ? null : m.get(0);
     }
 

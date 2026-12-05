@@ -21,6 +21,9 @@ public final class PlayerPrefs {
     public static boolean subtitles(Context c) { return sp(c).getBoolean("subs", false); }
     public static void setSubtitles(Context c, boolean on) { sp(c).edit().putBoolean("subs", on).apply(); }
 
+    public static boolean autoplay(Context c) { return sp(c).getBoolean("autoplay_next", true); }
+    public static void setAutoplay(Context c, boolean on) { sp(c).edit().putBoolean("autoplay_next", on).apply(); }
+
     public static String summary(Context c) {
         return ("pt".equals(audio(c)) ? "Dublado" : "Áudio original") + " · " + (subtitles(c) ? "legendas ligadas" : "sem legendas");
     }

@@ -31,19 +31,30 @@ public class Hero extends FrameLayout {
     private final ImageView backdrop, poster;
     private final TextView kicker, title, meta, plot;
     private final ImageView platLogo;
+    private final TitlePreview preview;
+    private final LinearLayout actions;
+    private final TextView play, details, favorite;
     private Item current;
     private Runnable pending;
     private String platform;
     private final View fadeX, fadeY;
     private int ambientBase=Ui.BG, ambientEnd=Ui.BG;
 
-    public Hero(Context c) {
+    public Hero(HomeActivity c, Rows rows) {
         super(c);
+        setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View view, android.graphics.Outline out) {
+                out.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Ui.dp(c, 19));
+            }
+        });
+        setClipToOutline(true);
         backdrop = new ImageView(c);
         backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        backdrop.setAlpha(0.55f);
+        backdrop.setAlpha(0.79f);
         FrameLayout.LayoutParams bp = Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.END);
         addView(backdrop, bp);
+        preview = new TitlePreview(c);
+        addView(preview, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.END));
         fadeX = new View(c);
         fadeX.setBackground(Ui.fade(GradientDrawable.Orientation.LEFT_RIGHT, Ui.BG, Ui.alpha(Ui.BG, 0.85f), Ui.alpha(Ui.BG, 0.15f)));
         addView(fadeX, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.START));
@@ -59,7 +70,7 @@ public class Hero extends FrameLayout {
 
         LinearLayout col = Ui.column(c);
         col.setGravity(Gravity.BOTTOM);
-        col.setPadding(Ui.dp(c,4),0,0,Ui.dp(c,12));
+        col.setPadding(Ui.dp(c,24), 0, Ui.dp(c,12), Ui.dp(c,19));
         kicker = Ui.kicker(c, "");
         platLogo = new ImageView(c);
         platLogo.setScaleType(ImageView.ScaleType.FIT_START);
@@ -83,6 +94,32 @@ public class Hero extends FrameLayout {
         col.addView(title, Ui.lp(Ui.MATCH, Ui.WRAP));
         col.addView(meta, Ui.lp(Ui.MATCH, Ui.WRAP));
         col.addView(plot, Ui.lp(Ui.MATCH, Ui.WRAP));
+        actions = Ui.row(c);
+        actions.setVisibility(GONE);
+        col.addView(actions, Ui.lp(Ui.MATCH, Ui.WRAP));
+        play = action(c, "▶ Assistir agora", true, () -> {
+            if (current == null) return;
+            preview.stop();
+            Nav.playTitle(c, current);
+        });
+        details = action(c, "Detalhes", false, () -> {
+            if (current == null) return;
+            preview.stop();
+            Nav.detail(c, current);
+        });
+        favorite = action(c, "+ Minha lista", false, () -> {
+            if (current == null) return;
+            Store.toggleFavorite(c, current);
+            updateFavorite();
+        });
+        for (TextView button : new TextView[]{play, details, favorite}) {
+            button.setOnKeyListener((v, key, event) -> {
+                if (event.getAction() != android.view.KeyEvent.ACTION_DOWN) return false;
+                if (key == android.view.KeyEvent.KEYCODE_DPAD_DOWN) { rows.focusFirst(); return true; }
+                if (key == android.view.KeyEvent.KEYCODE_DPAD_UP) return c.focusTrialAction();
+                return false;
+            });
+        }
         Ui.margins(kicker, 0, 0, 0, Ui.dp(c, 6));
         Ui.margins(meta, 0, Ui.dp(c, 8), 0, 0);
         Ui.margins(plot, 0, Ui.dp(c, 10), 0, 0);
@@ -92,6 +129,19 @@ public class Hero extends FrameLayout {
     }
 
     public void setPlatform(String p) { platform = p; }
+
+    private TextView action(Context context, String label, boolean primary, Runnable start) {
+        TextView button = Ui.button(context, label, primary);
+        button.setTextSize(12);
+        actions.addView(button, Ui.lp(Ui.WRAP, Ui.dp(context, 35)));
+        Ui.margins(button, 0, 0, Ui.dp(context, 8), 0);
+        button.setOnClickListener(v -> start.run());
+        return button;
+    }
+
+    private void updateFavorite() {
+        favorite.setText(Store.isFavorite(getContext(), current.type, current.id) ? "✓ Minha lista" : "+ Minha lista");
+    }
 
     /** Ajusta as sombras e a cor do texto pequeno ao visual da plataforma escolhida. */
     public void setTheme(PlatformTheme t) {
@@ -113,6 +163,15 @@ public class Hero extends FrameLayout {
     public void show(Item it, String categoryName) {
         if (it == null) return;
         current = it;
+        boolean vod = "movie".equals(it.type) || "series".equals(it.type);
+        actions.setVisibility(vod ? VISIBLE : GONE);
+        if (vod) {
+            boolean episode = it.seriesId != null;
+            details.setVisibility(episode ? GONE : VISIBLE);
+            favorite.setVisibility(episode ? GONE : VISIBLE);
+            if (!episode) updateFavorite();
+        }
+        preview.show(it);
         tintArtwork(null);
         String kind = "live".equals(it.type) ? "Canal ao vivo" : "series".equals(it.type) ? "Série" : "Filme";
         String plat = platform != null ? platform : Catalog.platformOf(categoryName);
@@ -152,6 +211,7 @@ public class Hero extends FrameLayout {
 
     private void apply(Item it, JSONObject j, String categoryName) {
         if (it != current) return;
+        preview.details(it, j);
         JSONObject info = j.optJSONObject("info");
         if (info == null) return;
         List<String> m = new ArrayList<>();
@@ -186,6 +246,17 @@ public class Hero extends FrameLayout {
         poster.setVisibility(cover==null || cover.startsWith(ImageLoader.ASSET) ? GONE : VISIBLE);
         if(poster.getVisibility()==VISIBLE) ImageLoader.load(poster,cover,Ui.dp(getContext(),190),0,false,
                 bitmap -> { if(selected==current)tintArtwork(bitmap); });
+    }
+
+    @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        if (width <= 0 || width == oldWidth) return;
+        FrameLayout.LayoutParams artwork = (FrameLayout.LayoutParams) backdrop.getLayoutParams();
+        artwork.width = width * 3 / 4;
+        backdrop.setLayoutParams(artwork);
+        FrameLayout.LayoutParams video = (FrameLayout.LayoutParams) preview.getLayoutParams();
+        video.width = artwork.width;
+        preview.setLayoutParams(video);
     }
 
     private void tintArtwork(android.graphics.Bitmap bitmap) {
@@ -266,5 +337,8 @@ public class Hero extends FrameLayout {
         return c.isEmpty() ? category.trim() : c;
     }
 
-    public void release() { if (pending != null) ui.removeCallbacks(pending); }
+    public void release() {
+        if (pending != null) ui.removeCallbacks(pending);
+        preview.dispose();
+    }
 }

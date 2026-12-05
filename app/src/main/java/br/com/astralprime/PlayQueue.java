@@ -16,6 +16,7 @@ public final class PlayQueue {
         public int genreMask;
         public String seriesId;   // episódio: série a que pertence
         public long startPosMs;   // retomar de onde parou
+        public boolean adult;
         public String channelKey; // canal agrupado: permite trocar de versão se esta falhar
         public String quality;
         public Entry(String type, String id, String ext, String title, String subtitle) {
@@ -23,7 +24,7 @@ public final class PlayQueue {
         }
         public static Entry live(Item it) {
             Entry e = new Entry("live", it.id, null, it.name, null);
-            e.image = it.image; e.num = it.num; e.channelKey = it.channelKey; e.quality = it.quality;
+            e.image = it.image; e.num = it.num; e.channelKey = it.channelKey; e.adult = it.adult; e.quality = it.quality;
             return e;
         }
     }

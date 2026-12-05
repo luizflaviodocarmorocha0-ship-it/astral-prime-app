@@ -46,7 +46,7 @@ public class BrowseScreen implements Screen {
         this.mode = mode;
         root = Ui.column(a);
         int pad = Ui.dp(a, 28);
-        root.setPadding(pad, Ui.dp(a, 22), 0, 0);
+        root.setPadding(pad, Ui.dp(a, HOME.equals(mode) ? 14 : 22), 0, 0);
 
         chips = Ui.row(a);
         chipScroll = new HorizontalScrollView(a);
@@ -56,18 +56,23 @@ public class BrowseScreen implements Screen {
         root.addView(chipScroll, Ui.lp(Ui.MATCH, Ui.WRAP));
         if (HOME.equals(mode)) chipScroll.setVisibility(View.GONE);
         FrameLayout heroBox = new FrameLayout(a);
-        hero = HOME.equals(mode) ? new Hero(a) : null;
-        if (hero != null) heroBox.addView(hero, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
+        rows = new Rows(a);
+        hero = HOME.equals(mode) ? new Hero(a, rows) : null;
+        if (hero != null) {
+            FrameLayout.LayoutParams artwork = Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP);
+            artwork.rightMargin = Ui.dp(a, 26);
+            heroBox.addView(hero, artwork);
+        }
         progress = new ProgressBar(a);
         heroBox.addView(progress, Ui.flp(Ui.dp(a, 40), Ui.dp(a, 40), Gravity.CENTER));
         status = Ui.text(a, "", 16, Ui.MUTED, Ui.MEDIUM);
         status.setVisibility(View.GONE);
         heroBox.addView(status, Ui.flp(Ui.WRAP, Ui.WRAP, Gravity.CENTER));
-        LinearLayout.LayoutParams hp = hero == null ? Ui.lp(Ui.MATCH, Ui.MATCH) : Ui.lp(Ui.MATCH, 0, 0.52f);
+        LinearLayout.LayoutParams hp = hero == null ? Ui.lp(Ui.MATCH, Ui.MATCH) : Ui.lp(Ui.MATCH, 0, 0.46f);
         hp.topMargin = Ui.dp(a, 6);
-        rows = new Rows(a);
-        rows.setCompact(hero == null);
-        rows.setPadding(0, Ui.dp(a, 10), 0, Ui.dp(a, hero == null ? 16 : 120));
+        rows.setCompact(true);
+        rows.setFitPosters(hero != null);
+        rows.setPadding(0, Ui.dp(a, 9), 0, Ui.dp(a, 12));
         if (hero == null) {
             FrameLayout content = new FrameLayout(a);
             content.addView(rows, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
@@ -75,7 +80,7 @@ public class BrowseScreen implements Screen {
             root.addView(content, Ui.lp(Ui.MATCH, 0, 1f));
         } else {
             root.addView(heroBox, hp);
-            root.addView(rows, Ui.lp(Ui.MATCH, 0, 0.53f));
+            root.addView(rows, Ui.lp(Ui.MATCH, 0, 0.54f));
         }
         rows.setListener(new Rows.Listener() {
             @Override public void onFocus(Item it) { if (hero != null) hero.show(it, categoryName(it)); }
@@ -208,8 +213,8 @@ public class BrowseScreen implements Screen {
     private void bindImmersive(List<Rows.Row> list) {
         progress.setVisibility(View.GONE);
         rows.setRows(list);
-        status.setVisibility(list.isEmpty() ? View.VISIBLE : View.GONE);
-        if(list.isEmpty()) status.setText("Nenhum título identificado neste gênero ou seleção.");
+        status.setVisibility(rows.rowCount() == 0 ? View.VISIBLE : View.GONE);
+        if (rows.rowCount() == 0) status.setText("Nenhum título disponível nesta seleção.");
     }
 
     private static List<Item> preview(List<Item> items) {
@@ -305,7 +310,8 @@ public class BrowseScreen implements Screen {
         a.runOnUiThread(() -> {
             if (task != token || a.isFinishing()) return;
             if (platform != null) platformRows.put(platform.label, updated);
-            rows.refreshGenres(fresh);
+            rows.updateHome(updated);
+            status.setVisibility(rows.rowCount() == 0 ? View.VISIBLE : View.GONE);
         });
     }
 
@@ -352,6 +358,7 @@ public class BrowseScreen implements Screen {
             try { series = Catalog.load("series"); Catalog.markPlatforms(series); } catch (Api.ApiException e) { err = e; }
             if (movies != null) { List<Item> top = Catalog.top(movies, 10); if (!top.isEmpty()) more.add(new Rows.Row("Top 10 filmes", top, false).ranked()); }
             if (series != null) { List<Item> top = Catalog.top(series, 10); if (!top.isEmpty()) more.add(new Rows.Row("Top 10 séries", top, false).ranked()); }
+            more.addAll(first);
             if (movies != null)
                 for (Map.Entry<String, List<Item>> collection : Catalog.movieCollections(movies).entrySet())
                     more.add(new Rows.Row("Coletâneas de filmes · " + Hero.clean(collection.getKey()), collection.getValue(), false));
@@ -380,12 +387,14 @@ public class BrowseScreen implements Screen {
             a.runOnUiThread(() -> {
                 if (t != token || a.isFinishing()) return;
                 progress.setVisibility(View.GONE);
-                List<Rows.Row> all = new ArrayList<>(first);
-                all.addAll(more);
+                List<Rows.Row> all = more;
                 if (all.isEmpty()) { if (fe != null) a.handleApiError(fe, status); return; }
                 boolean firstLoad = rows.rowCount() == 0;
                 rows.updateHome(all);
-                if (firstLoad) hero.show(all.get(0).items.get(0), categoryName(all.get(0).items.get(0)));
+                if (firstLoad || !rows.hasFocus()) {
+                    Item featured = all.get(0).items.get(0);
+                    hero.show(featured, categoryName(featured));
+                }
             });
         }).start();
     }

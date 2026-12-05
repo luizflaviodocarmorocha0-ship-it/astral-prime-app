@@ -24,12 +24,13 @@ public final class ImageLoader {
 
     private static final LruCache<String, Bitmap> cache;
     private static final ExecutorService pool;
+    private static long lastTrim;
     private static final Handler main = new Handler(Looper.getMainLooper());
 
     static {
         int maxKb = (int) (Runtime.getRuntime().maxMemory() / 1024);
-        cache = new LruCache<String, Bitmap>(maxKb / 6) {
-            @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount() / 1024; }
+        cache = new LruCache<String, Bitmap>(Math.min(24 * 1024, maxKb / 8)) {
+            @Override protected int sizeOf(String k, Bitmap b) { return Math.max(1, b.getByteCount() / 1024); }
         };
         LinkedBlockingDeque<Runnable> q = new LinkedBlockingDeque<Runnable>(350) {
             @Override public boolean offer(Runnable r) { return super.offerFirst(r); }
@@ -93,14 +94,21 @@ public final class ImageLoader {
         return (Api.trustedSite(url)?String.valueOf(Api.user()):"public")+"|"+width+"|"+alpha+"|"+url;
     }
 
-    static void prefetch(android.content.Context context,String rawUrl,int width) {
-        String url=Api.abs(rawUrl);
-        if (url==null) return;
-        String key=cacheKey(url,width,false);
+    static void prefetch(android.content.Context context, String rawUrl, int targetWidth, boolean alpha, Runnable done) {
+        String url = rawUrl != null && rawUrl.startsWith(ASSET) ? rawUrl : Api.abs(rawUrl);
+        if (url == null) { if (done != null) done.run(); return; }
+        int width = DevicePerformance.isEconomy(context) ? Math.min(targetWidth, 480) : targetWidth;
+        String key = cacheKey(url, width, alpha);
         pool.execute(() -> {
-            if (cache.get(key)!=null) return;
-            Bitmap bitmap=fetch(context,url,width,false);
-            if(bitmap!=null) cache.put(key,bitmap);
+            try {
+                if (cache.get(key) != null || !key.equals(cacheKey(url, width, alpha))) return;
+                Bitmap bitmap = url.startsWith(ASSET)
+                        ? asset(context.getAssets(), url.substring(ASSET.length()), width)
+                        : fetch(context, url, width, alpha);
+                if (bitmap != null) cache.put(key, bitmap);
+            } finally {
+                if (done != null) done.run();
+            }
         });
     }
 
@@ -115,21 +123,24 @@ public final class ImageLoader {
         } catch (Exception error) { return null; }
     }
 
-    private static synchronized void cacheBitmap(java.io.File file,Bitmap bitmap,boolean alpha) {
-        if(file==null) return;
+    private static synchronized void cacheBitmap(java.io.File file,Bitmap bitmap,boolean alpha,long limit) {
+        if(file==null || file.getParentFile().getUsableSpace()<limit*2) return;
         android.util.AtomicFile target=new android.util.AtomicFile(file);
         java.io.FileOutputStream out=null;
         try {
             out=target.startWrite();
             if(bitmap.compress(alpha?Bitmap.CompressFormat.PNG:Bitmap.CompressFormat.JPEG,82,out)) target.finishWrite(out);
             else target.failWrite(out);
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (lastTrim != 0 && now - lastTrim < 10000L) return;
+            lastTrim = now;
             java.io.File[] cacheFiles=file.getParentFile().listFiles(f -> f.isFile() && f.getName().matches("[a-f0-9]{64}"));
             if(cacheFiles==null) return;
             java.util.Arrays.sort(cacheFiles,(a,b) -> Long.compare(a.lastModified(),b.lastModified()));
             long bytes=0;
             for(java.io.File item:cacheFiles) bytes+=item.length();
             for(java.io.File item:cacheFiles) {
-                if(bytes<=40L*1024*1024) break;
+                if(bytes<=limit) break;
                 long length=item.length();
                 if(item.delete()) bytes-=length;
             }
@@ -171,7 +182,8 @@ public final class ImageLoader {
             // Logos de canal têm transparência (ARGB); pôsteres usam RGB_565 (metade da memória).
             o2.inPreferredConfig = alpha ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
             Bitmap bitmap=BitmapFactory.decodeByteArray(data,0,data.length,o2);
-            if(bitmap!=null) cacheBitmap(cached,bitmap,alpha);
+            if(bitmap!=null) cacheBitmap(cached,bitmap,alpha,
+                    (DevicePerformance.isEconomy(context) ? 16L : 40L)*1024*1024);
             return bitmap;
         } catch (Exception t) {
             return null;

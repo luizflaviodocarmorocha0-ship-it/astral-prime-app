@@ -18,6 +18,8 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
 final class ParentalPin {
+    private static final String DEFAULT_PIN = "0000";
+
     private ParentalPin() {}
 
     private static SharedPreferences preferences(Context context) {
@@ -32,24 +34,28 @@ final class ParentalPin {
         return Api.user() != null && preferences(context).contains(key());
     }
 
-    static void configure(Activity activity, Runnable saved) {
-        if (Api.user() == null || configured(activity)) return;
+    static void change(Activity activity, Runnable saved) {
+        if (Api.user() == null) return;
         String account = key();
-        EditText pin = field(activity, "Novo PIN");
+        EditText current = field(activity, "PIN atual");
+        EditText pin = field(activity, "Novo PIN de 4 dígitos");
         EditText confirm = field(activity, "Confirme o PIN");
         LinearLayout fields = Ui.column(activity);
         int inset = Ui.dp(activity, 20);
         fields.setPadding(inset, 0, inset, 0);
+        fields.addView(current);
         fields.addView(pin);
         fields.addView(confirm);
-        AlertDialog dialog = dialog(activity, "Controle parental", "Crie um PIN de 6 dígitos para este acesso na TV.");
+        AlertDialog dialog = dialog(activity, "Alterar PIN parental", configured(activity)
+                ? "Confirme seu PIN atual e escolha um novo." : "No primeiro acesso, o PIN atual é 0000.");
         dialog.setView(fields);
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String value = pin.getText().toString();
-            if (!value.matches("[0-9]{6}")) { pin.setError("Digite 6 dígitos."); return; }
+            if (!value.matches("[0-9]{4}")) { pin.setError("Digite 4 dígitos."); return; }
             if (!value.equals(confirm.getText().toString())) { confirm.setError("Os PINs precisam ser iguais."); return; }
-            if (!account.equals(key()) || configured(activity)) { dialog.dismiss(); return; }
+            if (!account.equals(key())) { dialog.dismiss(); return; }
+            if (!verify(activity, account, current)) return;
             byte[] salt = new byte[16];
             new SecureRandom().nextBytes(salt);
             try {
@@ -64,43 +70,53 @@ final class ParentalPin {
 
     static void unlock(Activity activity, Runnable unlocked) {
         if (Store.adultUnlocked()) { unlocked.run(); return; }
-        if (!configured(activity)) {
-            new AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
-                    .setTitle("Conteúdo adulto oculto")
-                    .setMessage("Configure um PIN em Minha conta, em Preferências e ajuda.")
-                    .setPositiveButton("Fechar", null).show();
-            return;
-        }
+        if (Api.user() == null) return;
         String account = key();
-        SharedPreferences prefs = preferences(activity);
-        String retryAt = account + ":retryAt";
-        EditText pin = field(activity, "PIN de 6 dígitos");
-        AlertDialog dialog = dialog(activity, "Controle parental", "Digite o PIN para mostrar o conteúdo adulto nesta sessão.");
+        EditText pin = field(activity, "PIN");
+        AlertDialog dialog = dialog(activity, "Controle parental", configured(activity)
+                ? "Digite seu PIN para liberar o conteúdo adulto nesta sessão."
+                : "Digite o PIN inicial 0000. Você pode alterá-lo em Minha conta.");
         dialog.setView(pin);
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             if (!account.equals(key())) { dialog.dismiss(); return; }
-            if (prefs.getLong(retryAt, 0) > System.currentTimeMillis()) { pin.setError("Aguarde antes de tentar novamente."); return; }
-            try {
-                String[] record = prefs.getString(account, "").split(":", 2);
-                String value = pin.getText().toString();
-                if (record.length == 2 && value.matches("[0-9]{6}")
-                        && MessageDigest.isEqual(Base64.decode(record[1], Base64.NO_WRAP),
-                                derive(value, Base64.decode(record[0], Base64.NO_WRAP)))) {
-                    prefs.edit().remove(retryAt).apply();
-                    Store.setAdultUnlocked(true);
-                    dialog.dismiss();
-                    unlocked.run();
-                    return;
-                }
-            } catch (GeneralSecurityException | IllegalArgumentException error) {
-                pin.setError("Não foi possível conferir o PIN.");
-                return;
-            }
-            prefs.edit().putLong(retryAt, System.currentTimeMillis() + 5000).apply();
-            pin.setText("");
-            pin.setError("PIN incorreto.");
+            if (!verify(activity, account, pin)) return;
+            Store.setAdultUnlocked(true);
+            dialog.dismiss();
+            unlocked.run();
         });
+    }
+
+    private static boolean verify(Context context, String account, EditText pin) {
+        SharedPreferences prefs = preferences(context);
+        String retryAt = account + ":retryAt";
+        if (prefs.getLong(retryAt, 0) > System.currentTimeMillis()) {
+            pin.setError("Aguarde antes de tentar novamente.");
+            return false;
+        }
+        try {
+            String record = prefs.getString(account, null);
+            String value = pin.getText().toString();
+            if (matches(value, record)) {
+                prefs.edit().remove(retryAt).apply();
+                return true;
+            }
+        } catch (GeneralSecurityException | IllegalArgumentException error) {
+            pin.setError("Não foi possível conferir o PIN.");
+            return false;
+        }
+        prefs.edit().putLong(retryAt, System.currentTimeMillis() + 5000).apply();
+        pin.setText("");
+        pin.setError("PIN incorreto.");
+        return false;
+    }
+
+    static boolean matches(String value, String record) throws GeneralSecurityException {
+        if (record == null) return DEFAULT_PIN.equals(value);
+        String[] parts = record.split(":", 2);
+        return parts.length == 2 && value.matches("[0-9]{4}|[0-9]{6}")
+                && MessageDigest.isEqual(Base64.decode(parts[1], Base64.NO_WRAP),
+                        derive(value, Base64.decode(parts[0], Base64.NO_WRAP)));
     }
 
     private static AlertDialog dialog(Activity activity, String title, String hint) {

@@ -52,6 +52,7 @@ public class Rows extends RecyclerView {
     private final Adapter adapter = new Adapter();
     private PlatformTheme theme = PlatformTheme.ASTRAL;
     private boolean compact;
+    private boolean fitPosters;
     private final Map<String, Long> rowIds = new HashMap<>();
     private long nextRowId;
 
@@ -73,8 +74,13 @@ public class Rows extends RecyclerView {
         setAdapter(adapter);
     }
 
+    static int compactArtworkWidth(Context context, boolean channel) {
+        return Ui.dp(context, channel ? 120 : 94);
+    }
+
     public void setListener(Listener l) { listener = l; }
     void setCompact(boolean compact) { this.compact = compact; }
+    void setFitPosters(boolean fit) { fitPosters = fit; }
 
     /** Troca o visual dos cartões (cantos, foco, Top 10) e recria as prateleiras com ele. */
     public void setTheme(PlatformTheme t) {
@@ -88,7 +94,7 @@ public class Rows extends RecyclerView {
 
     public void setRows(List<Row> list) {
         rows.clear();
-        for (Row r : list) if (r.genre || (r.items != null && !r.items.isEmpty())) rows.add(r);
+        for (Row r : list) if (r.items != null && !r.items.isEmpty()) rows.add(r);
         memory.clear();
         adapter.notifyDataSetChanged();
         scrollToPosition(0);
@@ -109,16 +115,6 @@ public class Rows extends RecyclerView {
         }
         adapter.notifyDataSetChanged();
         if (previous == 0) scrollToPosition(0);
-    }
-
-    void refreshGenres(Map<String, Row> fresh) {
-        for (int i = 0; i < rows.size(); i++) {
-            Row row = rows.get(i);
-            Row update = fresh.get(row.title);
-            if (!row.genre || update == null || row.items.equals(update.items)) continue;
-            rows.set(i, update);
-            adapter.notifyItemChanged(i);
-        }
     }
 
     /** Foca o primeiro cartão da primeira linha (ou da linha lembrada). */
@@ -142,11 +138,10 @@ public class Rows extends RecyclerView {
         class RowVH extends ViewHolder {
             final TextView title;
             final ImageView logo;
-            final TextView empty;
             final TvRecyclerView list;
             final Cards cards = new Cards();
-            RowVH(LinearLayout v, TextView t, ImageView lg, TvRecyclerView l, TextView e) {
-                super(v); title = t; logo = lg; list = l; empty = e;
+            RowVH(LinearLayout v, TextView t, ImageView lg, TvRecyclerView l) {
+                super(v); title = t; logo = lg; list = l;
             }
         }
 
@@ -174,10 +169,7 @@ public class Rows extends RecyclerView {
             l.setClipChildren(false);
             l.setPadding(Ui.dp(c, 4), Ui.dp(c, 6), Ui.dp(c, 40), Ui.dp(c, 6));
             v.addView(l, Ui.lp(Ui.MATCH, Ui.WRAP));
-            TextView empty = Ui.text(c, "Nenhum título identificado", 13, Ui.MUTED, Ui.MEDIUM);
-            empty.setPadding(Ui.dp(c, 4), 0, 0, 0);
-            v.addView(empty);
-            RowVH vh = new RowVH(v, t, lg, l, empty);
+            RowVH vh = new RowVH(v, t, lg, l);
             l.setAdapter(vh.cards);
             return vh;
         }
@@ -191,9 +183,6 @@ public class Rows extends RecyclerView {
             h.title.setTextColor(r.ranked && theme.isDefault() ? Ui.GOLD : theme.title);
             h.logo.setVisibility(r.logo == null ? View.GONE : View.VISIBLE);
             if (r.logo != null) ImageLoader.load(h.logo, r.logo, Ui.dp(h.itemView.getContext(), 100), android.R.color.transparent, true);
-            boolean empty = r.items.isEmpty();
-            h.empty.setVisibility(empty ? View.VISIBLE : View.GONE);
-            h.list.setVisibility(empty ? View.GONE : View.VISIBLE);
             h.cards.bind(r, position);
             h.list.setFocusMemory(memoryOf(position));
             h.list.scrollToPosition(memoryOf(position));
@@ -282,7 +271,7 @@ public class Rows extends RecyclerView {
             card.setClipToOutline(true);
 
             ImageView img = new ImageView(c);
-            img.setScaleType(wide ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
+            img.setScaleType(wide || fitPosters ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
             int ip = wide ? Ui.dp(c, 16) : 0;
             img.setPadding(ip, ip, ip, Ui.dp(c, wide ? 26 : 0));
             card.addView(img, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.CENTER));
@@ -315,7 +304,8 @@ public class Rows extends RecyclerView {
             View focusable = ranked ? outer : card;
             VH vh = new VH(ranked ? outer : card, img, label, track, bar, badge, rank);
             focusable.setOnFocusChangeListener((view, has) -> {
-                view.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f).setDuration(120).start();
+                float size = has ? (fitPosters ? 1.035f : 1.08f) : 1f;
+                view.animate().scaleX(size).scaleY(size).setDuration(120).start();
                 view.setTranslationZ(has ? 12f : 0f);
                 int p = vh.getBindingAdapterPosition();
                 if (!has || p == NO_POSITION || row == null) return;
@@ -340,7 +330,8 @@ public class Rows extends RecyclerView {
             h.badge.setVisibility(it.badge == null ? View.GONE : View.VISIBLE);
             if (it.badge != null) ImageLoader.load(h.badge, it.badge, Ui.dp(c, 60), android.R.color.transparent, true);
             h.label.setText(wide ? name : (it.image == null ? name : ""));
-            ImageLoader.load(h.image, it.image, Ui.dp(c, wide ? 120 : compact ? 94 : 118 * theme.scale), R.drawable.placeholder_poster, wide);
+            int imageWidth = wide || compact ? compactArtworkWidth(c, wide) : Ui.dp(c, 118 * theme.scale);
+            ImageLoader.load(h.image, it.image, imageWidth, R.drawable.placeholder_poster, wide);
             if (it.progress >= 0f) {
                 h.barTrack.setVisibility(View.VISIBLE);
                 h.barTrack.post(() -> {

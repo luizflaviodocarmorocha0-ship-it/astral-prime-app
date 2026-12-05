@@ -20,6 +20,7 @@ public final class Catalog {
 
     public static final class Section {
         public final String type;
+        private boolean platformsMarked;
         public final List<Category> categories = new ArrayList<>();   // não adultas, com itens
         public final List<Category> adult = new ArrayList<>();
         public final Map<String, List<Item>> byCategory = new HashMap<>();
@@ -36,6 +37,19 @@ public final class Catalog {
         public List<Item> items(String categoryId) {
             List<Item> l = byCategory.get(categoryId);
             return l == null ? new ArrayList<>() : l;
+        }
+
+        List<Item> search(String needle, int limit) {
+            List<String> names = searchNames();
+            List<Item> results = new ArrayList<>(limit);
+            List<Item> partial = new ArrayList<>(limit);
+            for (int i = 0; i < names.size() && results.size() < limit; i++) {
+                String name = names.get(i);
+                if (name.startsWith(needle)) results.add(all.get(i));
+                else if (partial.size() < limit && name.contains(needle)) partial.add(all.get(i));
+            }
+            results.addAll(partial.subList(0, Math.min(partial.size(), limit - results.size())));
+            return results;
         }
 
         synchronized List<String> searchNames() {
@@ -79,8 +93,10 @@ public final class Catalog {
     }
 
     private static final Map<String, Section> sections = new HashMap<>();
+    private static final Object MOVIES = new Object(), SERIES = new Object(), LIVE = new Object();
+    private static int generation;
 
-    public static synchronized void clear() { sections.clear(); }
+    public static synchronized void clear() { sections.clear(); generation++; }
 
     /** Seção já carregada (sem rede) ou null. */
     public static synchronized Section peek(String type) { return sections.get(type); }
@@ -93,7 +109,18 @@ public final class Catalog {
 
     /** Carrega (com cache) e organiza uma seção. Rodar fora da thread principal. */
     public static Section load(String type) throws Api.ApiException {
-        synchronized (Catalog.class) { Section hit = sections.get(type); if (hit != null) return hit; }
+        Object lock = "movie".equals(type) ? MOVIES : "series".equals(type) ? SERIES : LIVE;
+        synchronized (lock) { return loadSection(type); }
+    }
+
+    private static Section loadSection(String type) throws Api.ApiException {
+        int request;
+        String account = Api.user();
+        synchronized (Catalog.class) {
+            Section hit = sections.get(type);
+            if (hit != null) return hit;
+            request = generation;
+        }
         List<Category> cats = Api.categories(type);
         List<Item> items = Api.items(type);
         Section s = new Section(type);
@@ -112,7 +139,11 @@ public final class Catalog {
             if (c.adult) { s.adult.add(c); adultIds.add(c.id); } else s.categories.add(c);
         }
         for (Item it : items) if (!adultIds.contains(it.categoryId) && s.categoryName.containsKey(it.categoryId)) s.all.add(it);
-        synchronized (Catalog.class) { sections.put(type, s); }
+        synchronized (Catalog.class) {
+            if (request != generation || !java.util.Objects.equals(account, Api.user()))
+                throw new Api.ApiException(0, "O acesso mudou durante o carregamento.");
+            sections.put(type, s);
+        }
         return s;
     }
 
@@ -207,7 +238,7 @@ public final class Catalog {
     };
 
     /** Categorias infantis (seção Kids própria, fora dos chips de plataforma). */
-    public static final Pattern KIDS = Pattern.compile("kids|infantil|desenho|crianca|cartoon|disney junior|nick ?jr|discovery kids|gloob");
+    public static final Pattern KIDS = Pattern.compile("kids|infanti[ls]|desenho|crianca|cartoon|disney junior|nick ?jr|discovery kids|gloob");
 
     public static boolean isKids(String categoryName) { return categoryName != null && KIDS.matcher(Ui.norm(categoryName)).find(); }
 
@@ -319,10 +350,14 @@ public final class Catalog {
 
     /** Marca nos itens o logo da plataforma da categoria (selo no canto do pôster). */
     public static void markPlatforms(Section s) {
-        for (Category c : s.categories) {
-            String logo = Logos.platform(platformOf(c.name));
-            if (logo == null) continue;
-            for (Item it : s.items(c.id)) it.badge = logo;
+        synchronized (s) {
+            if (s.platformsMarked) return;
+            for (Category c : s.categories) {
+                String logo = Logos.platform(platformOf(c.name));
+                if (logo == null) continue;
+                for (Item it : s.items(c.id)) it.badge = logo;
+            }
+            s.platformsMarked = true;
         }
     }
 

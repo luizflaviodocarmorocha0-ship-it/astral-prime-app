@@ -1,7 +1,6 @@
 package br.com.astralprime;
 
 import android.app.AlertDialog;
-import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -9,15 +8,12 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
-import android.view.Window;
-import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -70,17 +66,38 @@ public class AccountScreen implements Screen {
 
     private final HomeActivity a;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private final ScrollView root;
-    private final TextView avatar, hello, userLine, planLabel, statusBadge, validLabel, periodLabel, paymentHeading, screensLine;
+    private static final int OVERVIEW = 0, PLANS = 1, DEVICES = 2, PREFERENCES = 3;
+    private final LinearLayout root, menu;
+    private final FrameLayout content;
+    private final View[] tabs = new View[4];
+    private final View[] pages = new View[4];
+    private final View[] entries = new View[4];
+    private final TextView avatar, hello, userLine, accessUser, planLabel, statusBadge, validLabel, periodLabel, paymentHeading, screensLine;
+    private final TextView qrPrice, qrHint, qrRetry;
+    private final ImageView qrCode;
+    private final TextView renewalExit;
+    private boolean plansOnly;
     private final Ring ring;
     private final LinearLayout planList, tiles;
-    private final TextView renewBtn, changeBtn, preferencesBtn;
-    private Dialog paymentDialog, preferencesDialog;
-    private TextView tileParental, tileQuality, tileAudio, tileHistory;
+    private final TextView renewBtn, changeBtn;
+    private TextView tileParental, tileAdult, tileQuality, tileAudio, tileHistory, tileAutoplay;
     private List<Plan> plans = new ArrayList<>();
     private Plan selected;
     private long validUntil = -1;
     private boolean visible;
+    private boolean loadingChannelOrganizer;
+    private int page = -1;
+    private Runnable pendingQr, qrExpiry;
+    private final java.util.Map<String, RenewalQr> cachedQr = new java.util.HashMap<>();
+    private final java.util.concurrent.ThreadPoolExecutor renewalWorker = new java.util.concurrent.ThreadPoolExecutor(
+            1, 1, 15, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.LinkedBlockingQueue<>(1),
+            new java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy());
+
+    private static final class RenewalQr {
+        final Bitmap image;
+        final long expires;
+        RenewalQr(Bitmap image, long expires) { this.image = image; this.expires = expires; }
+    }
 
     private final Runnable poll = new Runnable() {
         @Override public void run() {
@@ -92,147 +109,251 @@ public class AccountScreen implements Screen {
 
     public AccountScreen(HomeActivity a) {
         this.a = a;
-        root = new ScrollView(a);
-        root.setFillViewport(true);
-        root.setVerticalScrollBarEnabled(false);
-        root.setBackground(Ui.fade(GradientDrawable.Orientation.TL_BR, 0xFF1D1450, 0xFF0F0C26, Ui.BG));
-        LinearLayout page = Ui.column(a);
-        page.setPadding(Ui.dp(a, 38), Ui.dp(a, 20), Ui.dp(a, 38), Ui.dp(a, 30));
-        root.addView(page, new FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
+        renewalWorker.allowCoreThreadTimeOut(true);
+        root = Ui.row(a);
+        root.setGravity(Gravity.TOP);
+        root.setPadding(Ui.dp(a, 18), Ui.dp(a, 26), Ui.dp(a, 24), Ui.dp(a, 18));
+        root.setBackground(Ui.fade(GradientDrawable.Orientation.TL_BR, 0xFF111025, 0xFF1D1640, Ui.BG));
 
-        // ---- Cabeçalho: avatar, nome e sair ----
-        LinearLayout head = Ui.row(a);
-        avatar = Ui.text(a, "?", 22, Ui.INK, Ui.DISPLAY);
+        menu = Ui.column(a);
+        root.addView(menu, Ui.lp(Ui.dp(a, 190), Ui.MATCH));
+        LinearLayout profile = Ui.row(a);
+        menu.addView(profile);
+        avatar = Ui.text(a, "?", 18, Ui.INK, Ui.DISPLAY);
         avatar.setGravity(Gravity.CENTER);
-        GradientDrawable av = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFFFFE08A, Ui.GOLD, 0xFFD9932B});
-        av.setShape(GradientDrawable.OVAL);
-        avatar.setBackground(av);
-        head.addView(avatar, Ui.lp(Ui.dp(a, 58), Ui.dp(a, 58)));
-        LinearLayout who = Ui.column(a);
-        hello = Ui.display(a, "Minha conta", 28);
-        userLine = Ui.text(a, "", 13, Ui.MUTED, Ui.MEDIUM);
-        who.addView(hello);
-        who.addView(userLine);
-        Ui.margins(userLine, 0, Ui.dp(a, 4), 0, 0);
-        TextView access = Ui.button(a, "Senha •••••••• · Mostrar", false);
-        access.setOnClickListener(v -> showAccess());
-        who.addView(access, Ui.lp(Ui.WRAP, Ui.WRAP));
-        Ui.margins(access, 0, Ui.dp(a, 8), 0, 0);
-        LinearLayout.LayoutParams wp = Ui.lp(0, Ui.WRAP, 1f);
-        wp.leftMargin = Ui.dp(a, 16);
-        head.addView(who, wp);
-        TextView logout = Ui.button(a, "Sair da conta", false);
-        logout.setOnClickListener(v -> a.confirmLogout());
-        Ui.margins(logout, 0, 0, 0, 0);
-        head.addView(logout);
-        page.addView(head, Ui.lp(Ui.MATCH, Ui.WRAP));
+        avatar.setBackground(Ui.round(Ui.GOLD, Ui.dp(a, 12)));
+        profile.addView(avatar, Ui.lp(Ui.dp(a, 43), Ui.dp(a, 43)));
+        LinearLayout identity = Ui.column(a);
+        profile.addView(identity, Ui.lp(0, Ui.WRAP, 1f));
+        Ui.margins(identity, Ui.dp(a, 10), 0, 0, 0);
+        hello = Ui.display(a, "Minha conta", 20);
+        hello.setSingleLine(true);
+        hello.setEllipsize(TextUtils.TruncateAt.END);
+        identity.addView(hello);
+        userLine = Ui.text(a, "", 11, Ui.MUTED, Ui.MEDIUM);
+        identity.addView(userLine);
+        Ui.margins(profile, 0, 0, 0, Ui.dp(a, 16));
 
-        boolean compact=a.getResources().getConfiguration().screenWidthDp<a.getResources().getConfiguration().screenHeightDp;
-        LinearLayout main = compact?Ui.column(a):Ui.row(a);
-        main.setGravity(Gravity.TOP);
-        LinearLayout.LayoutParams mp = Ui.lp(Ui.MATCH, Ui.WRAP);
-        mp.topMargin = Ui.dp(a, 18);
-        page.addView(main, mp);
+        String[] labels = {"Visão geral", "Planos", "Aparelhos", "Preferências"};
+        int[] icons = {R.drawable.ic_home, R.drawable.ic_account, R.drawable.ic_live, R.drawable.ic_series};
+        for (int i = 0; i < labels.length; i++) addTab(i, labels[i], icons[i]);
+        menu.addView(new View(a), Ui.lp(1, 0, 1f));
+        button(menu, "Sair da conta", false, a::confirmLogout);
 
-        // ---- Coluna da esquerda ----
-        LinearLayout left = Ui.column(a);
-        main.addView(left, compact?Ui.lp(Ui.MATCH,Ui.WRAP):Ui.lp(0, Ui.WRAP, 1.3f));
+        content = new FrameLayout(a);
+        root.addView(content, Ui.lp(0, Ui.MATCH, 1f));
+        Ui.margins(content, Ui.dp(a, 20), 0, 0, 0);
 
-        // Cartão do plano com o anel de dias.
-        LinearLayout plan = Ui.row(a);
-        plan.setBackground(Ui.fade(GradientDrawable.Orientation.LEFT_RIGHT, 0xFF2A2163, 0xFF1A1640));
-        ((GradientDrawable) plan.getBackground()).setCornerRadius(Ui.dp(a, 18));
-        ((GradientDrawable) plan.getBackground()).setStroke(Ui.dp(a, 1), Ui.alpha(Ui.GOLD, 0.45f));
-        plan.setPadding(Ui.dp(a, 18), Ui.dp(a, 16), Ui.dp(a, 18), Ui.dp(a, 16));
+        LinearLayout overview = Ui.column(a);
+        register(OVERVIEW, overview);
+        LinearLayout hero = Ui.row(a);
+        hero.setBackground(Ui.round(0xFF211941, Ui.dp(a, 16), Ui.GOLD, Ui.dp(a, 1)));
+        hero.setPadding(Ui.dp(a, 18), Ui.dp(a, 15), Ui.dp(a, 18), Ui.dp(a, 15));
+        overview.addView(hero, Ui.lp(Ui.MATCH, Ui.WRAP));
         ring = new Ring(a);
-        plan.addView(ring, Ui.lp(Ui.dp(a, 96), Ui.dp(a, 96)));
-        LinearLayout info = Ui.column(a);
-        LinearLayout top = Ui.row(a);
+        hero.addView(ring, Ui.lp(Ui.dp(a, 93), Ui.dp(a, 93)));
+        LinearLayout planInfo = Ui.column(a);
+        hero.addView(planInfo, Ui.lp(0, Ui.WRAP, 1f));
+        Ui.margins(planInfo, Ui.dp(a, 18), 0, 0, 0);
+        LinearLayout planHeader = Ui.row(a);
+        planInfo.addView(planHeader);
         planLabel = Ui.kicker(a, "Plano");
-        top.addView(planLabel);
-        statusBadge = Ui.text(a, "", 10, 0xFF7BE3A2, Ui.BOLD);
-        statusBadge.setLetterSpacing(0.08f);
-        statusBadge.setPadding(Ui.dp(a, 8), Ui.dp(a, 3), Ui.dp(a, 8), Ui.dp(a, 3));
-        top.addView(statusBadge);
-        Ui.margins(statusBadge, Ui.dp(a, 10), 0, 0, 0);
-        info.addView(top);
-        validLabel = Ui.display(a, "Carregando…", 20);
-        info.addView(validLabel);
-        Ui.margins(validLabel, 0, Ui.dp(a, 8), 0, 0);
+        planHeader.addView(planLabel);
+        statusBadge = Ui.badge(a, "", false);
+        planHeader.addView(statusBadge);
+        Ui.margins(statusBadge, Ui.dp(a, 8), 0, 0, 0);
+        validLabel = Ui.display(a, "Carregando…", 23);
+        planInfo.addView(validLabel);
         periodLabel = Ui.text(a, "", 12, Ui.MUTED, Ui.MEDIUM);
-        info.addView(periodLabel);
-        Ui.margins(periodLabel, 0, Ui.dp(a, 4), 0, 0);
-        LinearLayout btns = Ui.row(a);
-        renewBtn = Ui.button(a, "Renovar agora", true);
-        renewBtn.setOnClickListener(v -> renewNow());
-        changeBtn = Ui.button(a, "Trocar plano", false);
-        changeBtn.setOnClickListener(v -> focusPlans());
-        btns.addView(renewBtn, Ui.lp(Ui.MATCH, Ui.dp(a, 42)));
-        btns.setOrientation(LinearLayout.VERTICAL);
-        btns.addView(changeBtn, Ui.lp(Ui.MATCH, Ui.dp(a, 38)));
-        Ui.margins(changeBtn, 0, Ui.dp(a, 6), 0, 0);
+        planInfo.addView(periodLabel);
+        LinearLayout actions = Ui.row(a);
+        planInfo.addView(actions);
+        Ui.margins(actions, 0, Ui.dp(a, 8), 0, 0);
+        renewBtn = button(actions, "Ver planos", true, this::renewNow);
+        entries[OVERVIEW] = renewBtn;
+        leftToMenu(renewBtn, OVERVIEW);
+        changeBtn = button(actions, "Trocar plano", false, this::focusPlans);
         changeBtn.setVisibility(View.GONE);
-        info.addView(btns);
-        Ui.margins(btns, 0, Ui.dp(a, 12), 0, 0);
-        LinearLayout.LayoutParams ip = Ui.lp(0, Ui.WRAP, 1f);
-        ip.leftMargin = Ui.dp(a, 20);
-        plan.addView(info, ip);
-        left.addView(plan, Ui.lp(Ui.MATCH, Ui.WRAP));
+        Ui.margins(changeBtn, Ui.dp(a, 8), 0, 0, 0);
 
-        // Aparelhos conectados (só o que o app sabe de verdade).
-        section(left, "Aparelhos conectados");
-        LinearLayout dev = Ui.row(a);
-        dev.setBackground(Ui.round(0xFF16133A, Ui.dp(a, 14), 0xFF2D2955, Ui.dp(a, 1)));
-        dev.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 12));
-        TextView tv = Ui.text(a, "📺", 22, Ui.TEXT, Ui.BOLD);
-        dev.addView(tv);
-        LinearLayout devInfo = Ui.column(a);
-        TextView devName = Ui.text(a, deviceName() + "  ·  este aparelho", 14, Ui.TEXT, Ui.BOLD);
-        devName.setSingleLine(true);
-        devName.setEllipsize(TextUtils.TruncateAt.END);
-        screensLine = Ui.text(a, "Conectado agora", 12, Ui.MUTED, Ui.MEDIUM);
-        devInfo.addView(devName);
-        devInfo.addView(screensLine);
-        Ui.margins(screensLine, 0, Ui.dp(a, 3), 0, 0);
-        LinearLayout.LayoutParams dp = Ui.lp(0, Ui.WRAP, 1f);
-        dp.leftMargin = Ui.dp(a, 14);
-        dev.addView(devInfo, dp);
-        TextView online = Ui.text(a, "● ONLINE", 11, 0xFF7BE3A2, Ui.BOLD);
-        dev.addView(online);
-        left.addView(dev, Ui.lp(Ui.MATCH, Ui.WRAP));
+        LinearLayout cards = Ui.row(a);
+        cards.setGravity(Gravity.TOP);
+        overview.addView(cards, Ui.lp(Ui.MATCH, Ui.WRAP));
+        Ui.margins(cards, 0, Ui.dp(a, 12), 0, 0);
+        LinearLayout access = card();
+        cards.addView(access, Ui.lp(0, Ui.MATCH, 1f));
+        access.addView(Ui.kicker(a, "Dados de acesso"));
+        accessUser = Ui.display(a, "—", 19);
+        access.addView(accessUser, Ui.lp(Ui.MATCH, Ui.dp(a, 31)));
+        accessUser.setSingleLine(true);
+        access.addView(Ui.text(a, "Acesso deste perfil", 12, Ui.MUTED, Ui.MEDIUM), Ui.lp(Ui.MATCH, Ui.dp(a, 24)));
+        leftToMenu(button(access, "Senha •••••••• · Mostrar", false, this::showAccess), OVERVIEW);
+        LinearLayout currentDevice = card();
+        cards.addView(currentDevice, Ui.lp(0, Ui.MATCH, 1f));
+        Ui.margins(currentDevice, Ui.dp(a, 10), 0, 0, 0);
+        currentDevice.addView(Ui.kicker(a, "Este aparelho"));
+        TextView model = Ui.text(a, deviceName(), 16, Ui.TEXT, Ui.BOLD);
+        model.setSingleLine(true);
+        model.setEllipsize(TextUtils.TruncateAt.END);
+        currentDevice.addView(model, Ui.lp(Ui.MATCH, Ui.dp(a, 31)));
+        currentDevice.addView(Ui.text(a, "Online · conectado agora", 12, 0xFF7BE3A2, Ui.BOLD), Ui.lp(Ui.MATCH, Ui.dp(a, 24)));
+        button(currentDevice, "Ver aparelhos", false, () -> { showPage(DEVICES); tabs[DEVICES].requestFocus(); });
 
-        preferencesBtn = Ui.button(a, "Preferências e ajuda", false);
-        preferencesBtn.setOnClickListener(v -> showPreferences());
-        left.addView(preferencesBtn, Ui.lp(Ui.MATCH, Ui.dp(a, 44)));
-        Ui.margins(preferencesBtn, 0, Ui.dp(a, 16), 0, 0);
-        tiles = Ui.column(a);
-        buildTiles();
-
-        // O QR fica em uma janela dedicada para preservar o foco e a área útil.
-        LinearLayout right = Ui.column(a);
-        right.setBackground(Ui.round(0xFF16133A, Ui.dp(a, 18), 0xFF3A3470, Ui.dp(a, 1)));
-        right.setPadding(Ui.dp(a, 20), Ui.dp(a, 18), Ui.dp(a, 20), Ui.dp(a, 18));
-        LinearLayout.LayoutParams rpp = compact?Ui.lp(Ui.MATCH,Ui.WRAP):Ui.lp(0, Ui.WRAP, 1f);
-        if(compact)rpp.topMargin=Ui.dp(a,18);else rpp.leftMargin=Ui.dp(a,24);
-        main.addView(right, rpp);
-        paymentHeading = Ui.kicker(a, "Escolha um plano");
-        right.addView(paymentHeading);
+        LinearLayout plansPage = Ui.row(a);
+        plansPage.setGravity(Gravity.TOP);
+        register(PLANS, plansPage);
+        LinearLayout options = Ui.column(a);
+        plansPage.addView(options, Ui.lp(0, Ui.WRAP, 1.15f));
+        paymentHeading = Ui.display(a, "Escolha seu plano", 24);
+        options.addView(paymentHeading);
         planList = Ui.column(a);
-        LinearLayout.LayoutParams pl = Ui.lp(Ui.MATCH, Ui.WRAP);
-        pl.topMargin = Ui.dp(a, 10);
-        right.addView(planList, pl);
+        options.addView(planList, Ui.lp(Ui.MATCH, Ui.WRAP));
+        Ui.margins(planList, 0, Ui.dp(a, 8), 0, 0);
+        LinearLayout qr = card();
+        qr.setGravity(Gravity.CENTER_HORIZONTAL);
+        plansPage.addView(qr, Ui.lp(0, Ui.WRAP, 1f));
+        Ui.margins(qr, Ui.dp(a, 12), 0, 0, 0);
+        qr.addView(Ui.kicker(a, "Checkout no celular"));
+        qrPrice = Ui.display(a, "", 23);
+        qrPrice.setGravity(Gravity.CENTER);
+        qr.addView(qrPrice);
+        qrCode = qrImage(qr, "QR Code do plano", 146);
+        qrHint = Ui.text(a, "", 12, Ui.MUTED, Ui.MEDIUM);
+        qrHint.setGravity(Gravity.CENTER);
+        qr.addView(qrHint);
+        Ui.margins(qrHint, 0, Ui.dp(a, 8), 0, Ui.dp(a, 8));
+        qrRetry = button(qr, "Gerar novo QR", false, () -> scheduleQr(true));
+        renewalExit = button(qr, "Entrar com outro acesso", false, a::confirmLogout);
+        renewalExit.setVisibility(View.GONE);
+        Ui.margins(renewalExit, 0, Ui.dp(a, 7), 0, 0);
+        qrRetry.setNextFocusLeftId(tabs[PLANS].getId());
+
+        LinearLayout devices = Ui.column(a);
+        register(DEVICES, devices);
+        devices.addView(Ui.display(a, "Aparelhos", 26));
+        LinearLayout deviceCard = card();
+        devices.addView(deviceCard, Ui.lp(Ui.MATCH, Ui.WRAP));
+        Ui.margins(deviceCard, 0, Ui.dp(a, 10), 0, 0);
+        deviceCard.addView(Ui.kicker(a, "Este aparelho · online"));
+        deviceCard.addView(Ui.text(a, deviceName(), 17, Ui.TEXT, Ui.BOLD));
+        screensLine = Ui.text(a, "Conectado agora", 12, Ui.MUTED, Ui.MEDIUM);
+        deviceCard.addView(screensLine);
+        entries[DEVICES] = button(devices, "Ver dados de acesso", false, () -> {
+            showPage(OVERVIEW);
+            tabs[OVERVIEW].requestFocus();
+        });
+        Ui.margins(entries[DEVICES], 0, Ui.dp(a, 12), 0, 0);
+        leftToMenu(entries[DEVICES], DEVICES);
+
+        LinearLayout prefs = Ui.column(a);
+        register(PREFERENCES, prefs);
+        LinearLayout prefsHeader = Ui.row(a);
+        prefsHeader.addView(Ui.display(a, "Preferências", 26), Ui.lp(0, Ui.WRAP, 1f));
+        TextView organize = button(prefsHeader, "Organizar canais", false, this::organizeChannels);
+        organize.setLayoutParams(Ui.lp(Ui.WRAP, Ui.dp(a, 35)));
+        leftToMenu(organize, PREFERENCES);
+        prefs.addView(prefsHeader, Ui.lp(Ui.MATCH, Ui.WRAP));
+        tiles = Ui.column(a);
+        prefs.addView(tiles, Ui.lp(Ui.MATCH, Ui.WRAP));
+        tiles.setClipChildren(false);
+        tiles.setClipToPadding(false);
+        Ui.margins(tiles, 0, Ui.dp(a, 10), 0, 0);
+        buildTiles();
+        entries[PREFERENCES] = organize;
 
         setPlans(java.util.Arrays.asList(DEFAULT_PLANS));
         bindProfile(null);
+        showPage(OVERVIEW);
     }
 
-    private void section(LinearLayout parent, String title) {
-        TextView t = Ui.kicker(a, title);
-        t.setTextColor(Ui.MUTED);
-        LinearLayout.LayoutParams lp = Ui.lp(Ui.WRAP, Ui.WRAP);
-        lp.topMargin = Ui.dp(a, 18);
-        lp.bottomMargin = Ui.dp(a, 8);
-        parent.addView(t, lp);
+    private void addTab(int i, String label, int icon) {
+        LinearLayout row = Ui.row(a);
+        float radius = Ui.dp(a, 9);
+        row.setBackground(Ui.states(Ui.round(Ui.GOLD, radius, 0xFFFFECC0, Ui.dp(a, 2)),
+                Ui.round(0xFF302443, radius, Ui.GOLD, Ui.dp(a, 1)), Ui.round(0xFF151226, radius)));
+        row.setFocusable(true);
+        row.setClickable(true);
+        row.setPadding(Ui.dp(a, 10), 0, Ui.dp(a, 6), 0);
+        ImageView mark = new ImageView(a);
+        mark.setImageResource(icon);
+        mark.setImageTintList(Ui.textStates(Ui.INK, Ui.GOLD, Ui.MUTED));
+        mark.setDuplicateParentStateEnabled(true);
+        row.addView(mark, Ui.lp(Ui.dp(a, 16), Ui.dp(a, 16)));
+        TextView text = Ui.text(a, label, 14, Ui.TEXT, Ui.BOLD);
+        text.setTextColor(Ui.textStates(Ui.INK, Ui.GOLD, Ui.TEXT));
+        text.setDuplicateParentStateEnabled(true);
+        row.addView(text);
+        Ui.margins(text, Ui.dp(a, 8), 0, 0, 0);
+        menu.addView(row, Ui.lp(Ui.MATCH, Ui.dp(a, 41)));
+        Ui.margins(row, 0, 0, 0, Ui.dp(a, 5));
+        row.setId(View.generateViewId());
+        tabs[i] = row;
+        row.setOnFocusChangeListener((v, focused) -> { if (focused) showPage(i); });
+        row.setOnClickListener(v -> { showPage(i); focusContent(); });
+        row.setOnKeyListener((v, key, event) -> {
+            if (event.getAction() != android.view.KeyEvent.ACTION_DOWN || key != android.view.KeyEvent.KEYCODE_DPAD_RIGHT) return false;
+            showPage(i);
+            focusContent();
+            return true;
+        });
+    }
+
+    private void leftToMenu(View view, int section) {
+        view.setNextFocusLeftId(tabs[section].getId());
+    }
+
+    private void register(int i, LinearLayout body) {
+        ScrollView scroll = new ScrollView(a);
+        scroll.setFillViewport(false);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setFocusable(false);
+        scroll.addView(body, new FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
+        pages[i] = scroll;
+    }
+
+    private TextView button(LinearLayout parent, String label, boolean primary, Runnable action) {
+        TextView b = Ui.button(a, label, primary);
+        b.setOnClickListener(v -> action.run());
+        parent.addView(b, Ui.lp(Ui.WRAP, Ui.dp(a, 36)));
+        return b;
+    }
+
+    private LinearLayout card() {
+        LinearLayout box = Ui.column(a);
+        int padding = Ui.dp(a, 12);
+        box.setPadding(padding, padding, padding, padding);
+        box.setBackground(Ui.round(0xFF18142F, Ui.dp(a, 14), Ui.STROKE, Ui.dp(a, 1)));
+        return box;
+    }
+
+    private ImageView qrImage(LinearLayout card, String label, int size) {
+        ImageView image = new ImageView(a);
+        image.setContentDescription(label);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        card.addView(image, Ui.lp(Ui.dp(a, size), Ui.dp(a, size)));
+        Ui.margins(image, 0, Ui.dp(a, 8), 0, 0);
+        return image;
+    }
+
+    private void showPage(int i) {
+        if (content == null || page == i || (plansOnly && i != PLANS)) return;
+        invalidateQr();
+        page = i;
+        content.removeAllViews();
+        content.addView(pages[i], new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        for (int v = 0; v < tabs.length; v++) tabs[v].setActivated(v == i);
+        if (i == PLANS) scheduleQr(false);
+        if (i == PREFERENCES) updateTiles();
+
+    }
+
+    private void focusContent() {
+        if (page == PLANS) {
+            for (int i = 0; i < planList.getChildCount(); i++) {
+                View row = planList.getChildAt(i);
+                if (row.isActivated()) { row.requestFocus(); return; }
+            }
+        } else if (entries[page] != null) entries[page].requestFocus();
     }
 
     private static String deviceName() {
@@ -250,16 +371,20 @@ public class AccountScreen implements Screen {
         tiles.addView(r1, Ui.lp(Ui.MATCH, Ui.WRAP));
         tiles.addView(r2, Ui.lp(Ui.MATCH, Ui.WRAP));
         tiles.addView(r3, Ui.lp(Ui.MATCH, Ui.WRAP));
-        tileQuality = tile(r1, "📶", "Qualidade de vídeo", "", v -> chooseQuality());
-        tileAudio = tile(r1, "🎧", "Áudio e legendas", "", v -> chooseAudio());
-        tileParental = tile(r2, "🛡️", "Controle parental", "", v -> toggleAdult());
-        tileHistory = tile(r2, "🕘", "Histórico", "", v -> showHistory());
-        tile(r3, "🔑", "Dados de acesso", "Usuário e senha", v -> showAccess());
-        tile(r3, "💬", "Suporte", "WhatsApp por QR Code", v -> showSupport());
+        tileQuality = tile(r1, R.drawable.ic_live, "Qualidade de vídeo", "", v -> chooseQuality());
+        tileAudio = tile(r1, R.drawable.ic_movie, "Áudio e legendas", "", v -> chooseAudio());
+        tileParental = tile(r2, R.drawable.ic_kids, "Alterar PIN parental", "", v -> configurePin());
+        tileAdult = tile(r2, R.drawable.ic_account, "Ocultar canais adultos", "", v -> toggleAdult());
+        tileHistory = tile(r3, R.drawable.ic_search, "Histórico", "", v -> showHistory());
+        tileAutoplay = tile(r3, R.drawable.ic_series, "Próximo episódio automático", "", v -> {
+            PlayerPrefs.setAutoplay(a, !PlayerPrefs.autoplay(a));
+            updateTiles();
+        });
+        for (LinearLayout row : new LinearLayout[]{r1, r2, r3}) leftToMenu(row.getChildAt(0), PREFERENCES);
         updateTiles();
     }
 
-    private TextView tile(LinearLayout row, String icon, String title, String sub, View.OnClickListener click) {
+    private TextView tile(LinearLayout row, int icon, String title, String sub, View.OnClickListener click) {
         LinearLayout t = Ui.column(a);
         float r = Ui.dp(a, 14);
         t.setBackground(Ui.states(Ui.round(0xFF2A2452, r, Ui.GOLD, Ui.dp(a, 2)), null, Ui.round(0xFF16133A, r, 0xFF2D2955, Ui.dp(a, 1))));
@@ -268,29 +393,34 @@ public class AccountScreen implements Screen {
         t.setClickable(true);
         t.setOnClickListener(click);
 
-        TextView ic = Ui.text(a, icon, 20, Ui.TEXT, Ui.BOLD);
+        ImageView ic = new ImageView(a);
+        ic.setImageResource(icon);
+        ic.setImageTintList(android.content.res.ColorStateList.valueOf(Ui.PURPLE));
         TextView ti = Ui.text(a, title, 14, Ui.TEXT, Ui.BOLD);
         ti.setMaxLines(2);
         ti.setEllipsize(TextUtils.TruncateAt.END);
         TextView su = Ui.text(a, sub, 11, Ui.MUTED, Ui.MEDIUM);
         su.setMaxLines(2);
         su.setEllipsize(TextUtils.TruncateAt.END);
-        t.addView(ic);
+        t.addView(ic, Ui.lp(Ui.dp(a, 18), Ui.dp(a, 18)));
         t.addView(ti);
         t.addView(su);
         Ui.margins(ti, 0, Ui.dp(a, 8), 0, Ui.dp(a, 3));
         t.setContentDescription(title);
-        t.setMinimumHeight(Ui.dp(a,80));
-        LinearLayout.LayoutParams lp = Ui.lp(0, Ui.WRAP, 1f);
-        lp.rightMargin = Ui.dp(a, 10);
-        lp.bottomMargin = Ui.dp(a, 10);
+        LinearLayout.LayoutParams lp = Ui.lp(0, Ui.dp(a, 87), 1f);
+        if (row.getChildCount() == 0) lp.rightMargin = Ui.dp(a, 10);
+        lp.topMargin = Ui.dp(a, 2);
+        lp.bottomMargin = Ui.dp(a, 8);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
         row.addView(t, lp);
         return su;
     }
 
     private void updateTiles() {
-        tileParental.setText(Store.adultUnlocked() ? "Adultos visíveis"
-                : ParentalPin.configured(a) ? "Adultos ocultos · PIN" : "Adultos ocultos · Configurar PIN");
+        tileParental.setText(ParentalPin.configured(a) ? "PIN personalizado" : "PIN inicial ativo");
+        tileAdult.setText(Channels.prefs(a).showAdult() ? "Desligado" : "Ligado");
+        tileAutoplay.setText(PlayerPrefs.autoplay(a) ? "Ligado" : "Desligado");
         String q = Channels.prefs(a).quality();
         tileQuality.setText("auto".equals(q) ? "Automática" : q + " · " + Channels.qualityLabel(q));
         tileAudio.setText(PlayerPrefs.summary(a));
@@ -313,7 +443,7 @@ public class AccountScreen implements Screen {
                 catch (Api.ApiException unavailable) { }
             }
             final String password=pass;
-            a.runOnUiThread(() -> { if (!a.isFinishing() && user.equals(Api.user())) showCredentials(user,password); });
+            a.runOnUiThread(() -> { if (visible && page == OVERVIEW && !a.isFinishing() && user.equals(Api.user())) showCredentials(user,password); });
         },"astral-access").start();
     }
 
@@ -393,27 +523,6 @@ public class AccountScreen implements Screen {
                 .show();
     }
 
-    private void showSupport() {
-        LinearLayout box = Ui.column(a);
-        box.setGravity(Gravity.CENTER_HORIZONTAL);
-        int p = Ui.dp(a, 22);
-        box.setPadding(p, Ui.dp(a, 8), p, 0);
-        ImageView code = new ImageView(a);
-        code.setBackground(Ui.round(Color.WHITE, Ui.dp(a, 12)));
-        int qp = Ui.dp(a, 10);
-        code.setPadding(qp, qp, qp, qp);
-        code.setImageBitmap(qrBitmap(WHATSAPP, Ui.dp(a, 170)));
-        box.addView(code, Ui.lp(Ui.dp(a, 190), Ui.dp(a, 190)));
-        TextView t = Ui.text(a, "Aponte a câmera do celular para falar com o atendimento Astral Prime no WhatsApp.", 13, Ui.TEXT, Ui.MEDIUM);
-        t.setGravity(Gravity.CENTER);
-        box.addView(t);
-        Ui.margins(t, 0, Ui.dp(a, 14), 0, 0);
-        TextView n = Ui.text(a, "WhatsApp " + WHATSAPP_LABEL, 15, Ui.GOLD, Ui.BOLD);
-        box.addView(n);
-        Ui.margins(n, 0, Ui.dp(a, 8), 0, 0);
-        dialog("Suporte").setView(box).setPositiveButton("Fechar", null).show();
-    }
-
     // ---------------------------------------------------------------- planos
 
     @Override public View view() { return root; }
@@ -421,6 +530,7 @@ public class AccountScreen implements Screen {
     @Override
     public void onShow() {
         visible = true;
+        if (page == PLANS) scheduleQr(false);
         updateTiles();
         refresh(false);
         loadOptions();
@@ -485,12 +595,14 @@ public class AccountScreen implements Screen {
             LinearLayout.LayoutParams lp = Ui.lp(Ui.MATCH, Ui.WRAP);
             lp.bottomMargin = Ui.dp(a, 6);
             row.setContentDescription(p.name + ", " + period(p.days) + ", R$ " + money(p.cents));
-            row.setOnClickListener(v -> { select(p); showPayment(p, v); });
+            row.setOnClickListener(v -> select(p));
+            row.setOnFocusChangeListener((v, hasFocus) -> { if (hasFocus) select(p); });
             row.setTag(p);
+            leftToMenu(row, PLANS);
             planList.addView(row, lp);
         }
         Plan initial = keep != null ? find(keep.id) : null;
-        if (initial == null) initial = find("trimestral");
+
         if (initial == null && !plans.isEmpty()) initial = plans.get(0);
         if (initial != null) select(initial);
         if (previousFocus != null) {
@@ -507,137 +619,67 @@ public class AccountScreen implements Screen {
         if (p == selected) return;
         selected = p;
         for (int i = 0; i < planList.getChildCount(); i++) planList.getChildAt(i).setActivated(planList.getChildAt(i).getTag() == p);
+        scheduleQr(false);
     }
 
     private void renewNow() {
-        Plan cur = currentPlan == null ? null : find(currentPlan.id);
-        if (cur == null) { focusPlans(); return; }
-        select(cur);
-        showPayment(cur, renewBtn);
+        Plan current = currentPlan == null ? null : find(currentPlan.id);
+        if (current != null) select(current);
+        focusPlans();
     }
 
-    private void focusPlans() {
-        for (int i = 0; i < planList.getChildCount(); i++) if (planList.getChildAt(i).isActivated()) { planList.getChildAt(i).requestFocus(); return; }
-        if (planList.getChildCount() > 0) planList.getChildAt(0).requestFocus();
+    void focusPlans() {
+        showPage(PLANS);
+        focusContent();
     }
 
-    private Dialog openPanel(View panel, float widthFraction, float heightFraction) {
-        Dialog dialog = new Dialog(a);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setContentView(panel);
-        dialog.setCanceledOnTouchOutside(false);
-        Window window = dialog.getWindow();
-        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        window.setDimAmount(0.65f);
-        dialog.show();
-        int width = Math.round(a.getWindow().getDecorView().getWidth() * widthFraction);
-        int height = Math.round(a.getWindow().getDecorView().getHeight() * heightFraction);
-        window.setLayout(width > 0 ? width : Ui.MATCH, height > 0 ? height : Ui.MATCH);
-        return dialog;
+    private void invalidateQr() {
+        qrGeneration++;
+        if (pendingQr != null) ui.removeCallbacks(pendingQr);
+        if (qrExpiry != null) ui.removeCallbacks(qrExpiry);
+        renewalWorker.getQueue().clear();
     }
 
-    private void showPreferences() {
-        LinearLayout panel = panel();
-        TextView title = Ui.display(a, "Preferências e ajuda", 24);
-        panel.addView(title);
-        ScrollView scroll = new ScrollView(a);
-        scroll.setFillViewport(false);
-        scroll.addView(tiles);
-        panel.addView(scroll, Ui.lp(Ui.MATCH, 0, 1f));
-        Ui.margins(scroll, 0, Ui.dp(a, 12), 0, Ui.dp(a, 8));
-        TextView close = Ui.button(a, "Voltar à conta", false);
-        panel.addView(close);
-        Dialog dialog = openPanel(panel, 0.78f, 0.84f);
-        preferencesDialog = dialog;
-        close.setOnClickListener(v -> dialog.dismiss());
-        dialog.setOnDismissListener(d -> {
-            scroll.removeView(tiles);
-            preferencesDialog = null;
-            if (visible) preferencesBtn.requestFocus();
-        });
-        ((LinearLayout) tiles.getChildAt(0)).getChildAt(0).requestFocus();
-    }
-
-    private LinearLayout panel() {
-        LinearLayout panel = Ui.column(a);
-        int inset = Ui.dp(a, 18);
-        panel.setPadding(inset, inset, inset, inset);
-        panel.setBackground(Ui.round(Ui.SURFACE, Ui.dp(a, 16), Ui.STROKE, Ui.dp(a, 1)));
-        return panel;
-    }
-
-    private void showPayment(Plan plan, View previous) {
-        if (paymentDialog != null) return;
-        boolean landscape = root.getWidth() >= root.getHeight();
-        LinearLayout panel = panel();
-        panel.addView(Ui.display(a, "Pague pelo celular", 24));
-        LinearLayout body = landscape ? Ui.row(a) : Ui.column(a);
-        body.setGravity(Gravity.CENTER_VERTICAL);
-        panel.addView(body, Ui.lp(Ui.MATCH, 0, 1f));
-        Ui.margins(body, 0, Ui.dp(a, 10), 0, Ui.dp(a, 10));
-        LinearLayout summary = Ui.column(a);
-        summary.addView(Ui.display(a, plan.name + " · R$ " + money(plan.cents), 20));
-        TextView hint = Ui.text(a, "", 14, Ui.MUTED, Ui.MEDIUM);
-        hint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        summary.addView(hint);
-        Ui.margins(hint, 0, Ui.dp(a, 10), 0, Ui.dp(a, 8));
-        body.addView(summary, landscape ? Ui.lp(0, Ui.WRAP, 1f) : Ui.lp(Ui.MATCH, Ui.WRAP));
-        ImageView code = new ImageView(a);
-        code.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        code.setContentDescription("QR Code do plano " + plan.name);
-        body.addView(code, landscape ? Ui.lp(0, Ui.MATCH, 1f) : Ui.lp(Ui.MATCH, 0, 1f));
-        LinearLayout actions = Ui.row(a);
-        TextView close = Ui.button(a, "Voltar", true);
-        TextView retry = Ui.button(a, "Gerar novo QR", false);
-        actions.addView(close, Ui.lp(0, Ui.dp(a, 44), 1f));
-        actions.addView(retry, Ui.lp(0, Ui.dp(a, 44), 1f));
-        Ui.margins(retry, Ui.dp(a, 8), 0, 0, 0);
-        panel.addView(actions, Ui.lp(Ui.MATCH, Ui.WRAP));
-        Dialog dialog = openPanel(panel, landscape ? 0.68f : 0.90f, 0.82f);
-        paymentDialog = dialog;
-        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        dialog.setOnDismissListener(d -> {
-            paymentDialog = null;
-            qrGeneration++;
-            if (visible && previous.isAttachedToWindow()) previous.requestFocus();
-            else if (visible) focusPlans();
-        });
-        close.setOnClickListener(v -> dialog.dismiss());
-        retry.setOnClickListener(v -> { close.requestFocus(); createRenewalQr(plan, code, hint, retry); });
-        close.requestFocus();
-        createRenewalQr(plan, code, hint, retry);
-    }
-
-    private void createRenewalQr(Plan plan, ImageView code, TextView hint, View retry) {
-        int request = ++qrGeneration;
-        code.setImageDrawable(null);
-        hint.setText("Preparando QR Code…");
-        retry.setEnabled(false);
-        new Thread(() -> {
-            Bitmap bitmap = null;
-            String message;
+    private void scheduleQr(boolean force) {
+        if (!visible || page != PLANS || selected == null) return;
+        invalidateQr();
+        Plan plan = selected;
+        qrPrice.setText(plan.name + " · R$ " + money(plan.cents));
+        qrCode.setImageDrawable(null);
+        int request = qrGeneration;
+        RenewalQr cached = cachedQr.get(plan.id);
+        if (!force && cached != null && cached.expires > System.currentTimeMillis()) {
+            displayQr(request, cached);
+            return;
+        }
+        qrHint.setText("Preparando QR Code…");
+        pendingQr = () -> renewalWorker.execute(() -> {
+            long issued = System.currentTimeMillis();
             try {
-                bitmap = qrBitmap(Api.renewalQr(plan.id), 600);
-                message = bitmap == null ? "Não foi possível gerar o QR Code."
-                        : "Escaneie o QR Code para abrir o Assine com este plano. O código vale por 5 minutos.";
-            } catch (Api.ApiException error) {
-                message = error.getMessage();
+                Bitmap bitmap = qrBitmap(Api.renewalQr(plan.id), 448);
+                if (bitmap == null) throw new Api.ApiException(502, "Não foi possível gerar o QR Code.");
+                RenewalQr result = new RenewalQr(bitmap, issued + 300000L);
+                ui.post(() -> {
+                    if (!visible || request != qrGeneration) return;
+                    cachedQr.put(plan.id, result);
+                    displayQr(request, result);
+                });
+            } catch (Api.ApiException e) {
+                ui.post(() -> { if (visible && request == qrGeneration) qrHint.setText(e.getMessage()); });
             }
-            Bitmap result = bitmap;
-            String status = message;
-            a.runOnUiThread(() -> {
-                if (request != qrGeneration || paymentDialog == null) return;
-                code.setImageBitmap(result);
-                hint.setText(status);
-                retry.setEnabled(true);
-                if (result != null) ui.postDelayed(() -> {
-                    if (request != qrGeneration) return;
-                    code.setImageDrawable(null);
-                    hint.setText("O código venceu. Selecione Gerar novo QR.");
-                }, 300000);
-            });
-        }, "astral-tv-renew").start();
+        });
+        ui.postDelayed(pendingQr, 700);
+    }
+
+    private void displayQr(int request, RenewalQr code) {
+        qrCode.setImageBitmap(code.image);
+        qrHint.setText("Escaneie para abrir o checkout do plano no Assine.");
+        qrExpiry = () -> {
+            if (request != qrGeneration) return;
+            qrCode.setImageDrawable(null);
+            qrHint.setText("O código venceu. Selecione Gerar novo QR.");
+        };
+        ui.postDelayed(qrExpiry, Math.max(0, code.expires - System.currentTimeMillis()));
     }
 
     /** Gera o QR localmente (nenhum serviço externo recebe a URL). */
@@ -677,6 +719,7 @@ public class AccountScreen implements Screen {
         String nome = me == null ? "" : me.optString("nome", "");
         String shown = !nome.isEmpty() ? nome : user;
         avatar.setText(Logos.initials(shown.isEmpty() ? "?" : shown));
+        accessUser.setText(user.isEmpty() ? "—" : user);
         hello.setText(shown.isEmpty() ? "MINHA CONTA" : ("Olá, " + firstName(shown)).toUpperCase(Locale.ROOT));
         StringBuilder line = new StringBuilder();
         if (!user.isEmpty()) line.append("Usuário ").append(user);
@@ -701,10 +744,16 @@ public class AccountScreen implements Screen {
         int telas = me.optInt("telas", 0);
         boolean trial = "teste".equals(me.optString("tipo"));
         boolean expired = "expirado".equals(me.optString("status"));
+        if (expired && visible && !plansOnly) a.restrictToPlans();
+        if (plansOnly && !expired && "ativo".equals(me.optString("status"))) {
+            renewalExit.setText("Voltar ao início");
+            renewalExit.setOnClickListener(v -> a.openAfterRenewal());
+        }
         String iso = me.optString(trial ? "expira_em" : "validade_em", "");
         if (iso.isEmpty() || "null".equals(iso)) iso = me.optString(trial ? "validade_em" : "expira_em", "");
         long until = parseIso(iso);
         if (validUntil > 0 && until > validUntil + 3600000L) {
+            cachedQr.clear();
             Toast.makeText(a, "Pagamento confirmado! Acesso renovado.", Toast.LENGTH_LONG).show();
             Catalog.clear();
         }
@@ -736,7 +785,9 @@ public class AccountScreen implements Screen {
             long d = left / day;
             ring.set(frac, String.valueOf(d), d == 1 ? "dia restante" : "dias restantes", ringColor);
         }
-        validLabel.setText(until > 0 ? (left > 0 ? "Válido até " : "Venceu em ")
+        validLabel.setText(trial && left > 0 ? "Seu teste termina às "
+                + new SimpleDateFormat("HH:mm", Locale.ROOT).format(new Date(until))
+                : until > 0 ? (left > 0 ? "Válido até " : "Venceu em ")
                 + new SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).format(new Date(until)) : "Validade não informada");
         StringBuilder per = new StringBuilder();
         if (match != null) per.append(period(match.days));
@@ -745,7 +796,6 @@ public class AccountScreen implements Screen {
         periodLabel.setText(per.toString());
         screensLine.setText(telas > 0 ? "Conectado agora · seu plano permite " + telas + (telas == 1 ? " tela" : " telas ao mesmo tempo") : "Conectado agora");
         renewBtn.setText(trial ? "Assinar agora" : "Renovar agora");
-        paymentHeading.setText(trial ? "ASSINE PELO CELULAR" : "RENOVE PELO CELULAR");
         changeBtn.setVisibility(trial ? View.GONE : View.VISIBLE);
 
     }
@@ -773,29 +823,95 @@ public class AccountScreen implements Screen {
 
     // ---------- Conteúdo adulto ----------
 
+    private void configurePin() {
+        ParentalPin.change(a, () -> {
+            Store.setAdultUnlocked(false);
+            updateTiles();
+            a.resetSections();
+        });
+    }
+
     private void toggleAdult() {
-        if (Store.adultUnlocked()) { Store.setAdultUnlocked(false); updateTiles(); Catalog.clear(); a.resetSections(); return; }
-        if (!ParentalPin.configured(a)) {
-            ParentalPin.configure(a, this::updateTiles);
+        Channels.Prefs prefs = Channels.prefs(a);
+        boolean show = !prefs.showAdult();
+        prefs.setShowAdult(show);
+        Store.setAdultUnlocked(false);
+        updateTiles();
+        a.resetSections();
+    }
+
+    private void organizeChannels() {
+        Channels.Lineup lineup = Channels.current();
+        if (lineup != null) {
+            showChannelOrganizer(lineup);
             return;
         }
-        ParentalPin.unlock(a, () -> { updateTiles(); a.resetSections(); });
+        if (loadingChannelOrganizer) return;
+        loadingChannelOrganizer = true;
+        new Thread(() -> {
+            try {
+                Channels.Lineup loaded = Channels.load(a);
+                a.runOnUiThread(() -> {
+                    loadingChannelOrganizer = false;
+                    if (visible && page == PREFERENCES && !a.isFinishing()) showChannelOrganizer(loaded);
+                });
+            } catch (Api.ApiException error) {
+                a.runOnUiThread(() -> {
+                    loadingChannelOrganizer = false;
+                    if (visible && page == PREFERENCES && !a.isFinishing()) {
+                        a.handleApiError(error, null);
+                        Toast.makeText(a, error.getMessage(), Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        }, "channel-organizer").start();
+    }
+
+    private void showChannelOrganizer(Channels.Lineup lineup) {
+        ChannelDialogs.organize(a, lineup, () -> {
+            updateTiles();
+            a.resetSections();
+        });
     }
 
     @Override
-    public void focusDefault() { renewBtn.requestFocus(); }
+    public void focusDefault() {
+        if (plansOnly) focusContent();
+        else tabs[Math.max(0, page)].requestFocus();
+    }
 
-    @Override public boolean onBack() { return false; }
+    void setPlansOnly() {
+        if (plansOnly) return;
+        plansOnly = true;
+        menu.setVisibility(View.GONE);
+        Ui.margins(content, 0, 0, 0, 0);
+        paymentHeading.setText("Escolha um plano para reativar");
+        renewalExit.setVisibility(View.VISIBLE);
+        showPage(PLANS);
+        focusContent();
+    }
+
+    @Override public boolean onBack() {
+        if (plansOnly) return false;
+        View focus = a.getCurrentFocus();
+        if (focus != null && HomeActivity.isInside(focus, content)) { focusDefault(); return true; }
+        return false;
+    }
     @Override public void onResume() { if (visible) { updateTiles(); refresh(true); } }
 
     public void onHide() {
         visible = false;
         ui.removeCallbacks(poll);
-        if (paymentDialog != null) paymentDialog.dismiss();
-        if (preferencesDialog != null) preferencesDialog.dismiss();
+        invalidateQr();
+        qrCode.setImageDrawable(null);
+        cachedQr.clear();
     }
 
-    @Override public void onDestroy() { onHide(); ui.removeCallbacksAndMessages(null); }
+    @Override public void onDestroy() {
+        onHide();
+        renewalWorker.shutdownNow();
+        ui.removeCallbacksAndMessages(null);
+    }
 
     /** Anel com os dias restantes (progresso do período contratado). */
     static final class Ring extends View {
@@ -804,11 +920,14 @@ public class AccountScreen implements Screen {
         private float frac;
         private String value = "…", label = "";
 
-        Ring(Context c) {
+        Ring(Context c) { this(c, false); }
+
+        Ring(Context c, boolean compact) {
             super(c);
             float d = c.getResources().getDisplayMetrics().density;
-            track.setStyle(Paint.Style.STROKE); track.setStrokeWidth(10 * d); track.setColor(0xFF2E2A52);
-            arc.setStyle(Paint.Style.STROKE); arc.setStrokeWidth(10 * d); arc.setStrokeCap(Paint.Cap.ROUND); arc.setColor(Ui.GOLD);
+            float stroke = (compact ? 2.5f : 10f) * d;
+            track.setStyle(Paint.Style.STROKE); track.setStrokeWidth(stroke); track.setColor(0xFF2E2A52);
+            arc.setStyle(Paint.Style.STROKE); arc.setStrokeWidth(stroke); arc.setStrokeCap(Paint.Cap.ROUND); arc.setColor(Ui.GOLD);
             big.setColor(Ui.TEXT); big.setTypeface(Ui.DISPLAY); big.setTextAlign(Paint.Align.CENTER); big.setTextSize(36 * d);
             small.setColor(Ui.MUTED); small.setTypeface(Ui.MEDIUM); small.setTextAlign(Paint.Align.CENTER); small.setTextSize(10.5f * d);
         }

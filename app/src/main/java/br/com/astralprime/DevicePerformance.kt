@@ -2,9 +2,17 @@ package br.com.astralprime
 
 import android.app.ActivityManager
 import android.content.Context
+import android.net.ConnectivityManager
 
 internal object DevicePerformance {
     @Volatile private var economy: Boolean? = null
+
+    @JvmStatic
+    fun allowsVideoPreview(context: Context): Boolean {
+        if (isEconomy(context)) return false
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        return !connectivity.isActiveNetworkMetered
+    }
 
     @JvmStatic
     fun isEconomy(context: Context): Boolean {

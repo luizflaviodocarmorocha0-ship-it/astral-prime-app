@@ -54,6 +54,7 @@ public class VideoActivity extends Activity {
     private LiveOverlay overlay;
     private VodControls vod;
     private boolean ending, creditsChosen, awaitingMedia, resumeAfterPause;
+    private boolean autoplayNext;
     private TextView countdown;
     private boolean creditsPreview;
     private int videoDescendants;
@@ -65,7 +66,7 @@ public class VideoActivity extends Activity {
             long duration = player.getDuration();
             long remaining = duration - player.getCurrentPosition();
             if (!ending && !creditsChosen && player.isPlaying() && duration >= 120000
-                    && remaining > 0 && remaining <= 12000 && nextInSeason()) showEnd(false);
+                    && remaining > 0 && remaining <= 12000 && autoplayNext && nextInSeason()) showEnd(false);
             if (ending && countdown != null)
                 countdown.setText("▶ Próximo episódio · " + Math.max(1, (remaining + 999) / 1000) + " s");
             ui.postDelayed(this, 500);
@@ -101,6 +102,7 @@ public class VideoActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Api.init(this);
+        autoplayNext = PlayerPrefs.autoplay(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(R.layout.activity_video);
         immersive();
@@ -218,7 +220,7 @@ public class VideoActivity extends Activity {
             player.setTrackSelectionParameters(selection.build());
             PlayerPrefs.apply(this, player);
         }
-        if (live && e.channelKey != null) Channels.prefs(this).touch(e.channelKey);
+        if (live) Channels.prefs(this).touch(e);
         errorBox.setVisibility(View.GONE);
         showInfo(e);
         player.stop();
@@ -313,7 +315,7 @@ public class VideoActivity extends Activity {
                 triedIds.add(alt.id);
                 String q = Channels.identity(alt.name)[1];
                 PlayQueue.Entry e = new PlayQueue.Entry("live", alt.id, null, cur.title, cur.subtitle);
-                e.image = cur.image; e.num = cur.num; e.channelKey = cur.channelKey; e.quality = q;
+                e.image = cur.image; e.num = cur.num; e.channelKey = cur.channelKey; e.adult = cur.adult; e.quality = q;
                 queue.set(idx, e);
                 retries = 0;
                 Toast.makeText(this, "Tentando " + cur.title + (q.isEmpty() ? "" : " " + q), Toast.LENGTH_SHORT).show();

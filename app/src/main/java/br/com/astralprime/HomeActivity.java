@@ -22,7 +22,7 @@ public class HomeActivity extends Activity {
 
     private static final String[] KEYS = {"home", "live", "movie", "series", "kids", "search", "account"};
     private static final String[] LABELS = {"Início", "Canais", "Filmes", "Séries", "Kids", "Buscar", "Minha conta"};
-    private static final int[] ICONS = {R.drawable.ic_home, R.drawable.ic_live, R.drawable.ic_movie, R.drawable.ic_series, R.drawable.ic_kids, R.drawable.ic_search, R.drawable.ic_account};
+    private static final int[] ICONS = {R.drawable.rail_home, R.drawable.rail_live, R.drawable.rail_movie, R.drawable.rail_series, R.drawable.rail_kids, R.drawable.rail_search, R.drawable.rail_account};
 
     private final Screen[] screens = new Screen[KEYS.length];
     private final LinearLayout[] railItems = new LinearLayout[KEYS.length];
@@ -36,8 +36,12 @@ public class HomeActivity extends Activity {
     private boolean resumedOnce;
     private NumberZap zap;
     private int swallowUp = -1;
-    private TextView trialClock;
-    private boolean sentToPayment;
+    private LinearLayout trialClock;
+    private TextView trialTime, trialAction;
+    private AccountScreen.Ring trialRing;
+    private long previousTrialEnd, trialBaseline;
+    private int trialAccent;
+    private boolean paymentOnly;
     private final android.os.Handler clock=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable tick=new Runnable(){
         @Override public void run(){
@@ -45,17 +49,29 @@ public class HomeActivity extends Activity {
             long remaining=expires-System.currentTimeMillis();
             boolean show=expires>0&&remaining>0;
             trialClock.setVisibility(show?View.VISIBLE:View.GONE);
-            int inset=show?Ui.dp(HomeActivity.this,27):0;
+            int inset=show?Ui.dp(HomeActivity.this,34):0;
             if(content.getPaddingTop()!=inset)content.setPadding(0,inset,0,0);
             if(show){
                 long minutes=(remaining+59999)/60000;
-                trialClock.setText("Teste · "+(minutes/60)+"h "+String.format(java.util.Locale.ROOT,"%02d",minutes%60)+"min");
-                sentToPayment=false;
-            }else if(expires>0&&!sentToPayment){
-                sentToPayment=true;
-                showKey("account");
+                String duration = minutes < 60 ? minutes + " min" : (minutes / 60) + " h "
+                        + String.format(java.util.Locale.ROOT, "%02d min", minutes % 60);
+                trialTime.setText(duration);
+                int accent = minutes <= 10 ? 0xFFFF8FA3 : minutes <= 30 ? 0xFFFFB86B : Ui.GOLD;
+                if (expires != previousTrialEnd) {
+                    previousTrialEnd = expires;
+                    trialBaseline = remaining;
+                }
+                if (accent != trialAccent) {
+                    trialAccent = accent;
+                    trialTime.setTextColor(accent);
+                    trialClock.setBackground(Ui.round(0xF01B1631, Ui.dp(HomeActivity.this, 20),
+                            Ui.alpha(accent, 0.65f), Ui.dp(HomeActivity.this, 1)));
+                }
+                trialRing.set(Math.min(1f, remaining / (float) Math.max(1L, trialBaseline)), "", "", accent);
+            } else if (expires > 0 && !paymentOnly) {
+                restrictToPlans();
             }
-            clock.postDelayed(this,1000);
+            if (!paymentOnly) clock.postDelayed(this, show ? Math.min(1000L, remaining) : 15000);
         }
     };
 
@@ -77,21 +93,21 @@ public class HomeActivity extends Activity {
         rail = Ui.column(this);
         rail.setGravity(Gravity.CENTER_HORIZONTAL);
         rail.setPadding(Ui.dp(this, 12), Ui.dp(this, 18), Ui.dp(this, 12), Ui.dp(this, 18));
-        rail.setBackgroundColor(0xFF0D0B20);
+        rail.setBackground(Ui.round(0xFF100E23, Ui.dp(this, 12), 0xFF252044, Ui.dp(this, 1)));
         ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.astral_mark);
+        logo.setImageResource(R.drawable.ic_brand);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         int lp = Ui.dp(this, 4);
         logo.setPadding(lp, lp, lp, lp);
         LinearLayout.LayoutParams logoP = Ui.lp(Ui.dp(this, 46), Ui.dp(this, 46));
         logoP.bottomMargin = Ui.dp(this, 22);
-        logoP.gravity = Gravity.START;
+        logoP.gravity = Gravity.CENTER_HORIZONTAL;
         rail.addView(logo, logoP);
         for (int i = 0; i < KEYS.length; i++) {
             final int idx = i;
             LinearLayout item = Ui.row(this);
             float r = Ui.dp(this, 10);
-            item.setBackground(Ui.states(Ui.round(Ui.GOLD, r), Ui.round(0xFF2E2756, r, Ui.alpha(Ui.GOLD, 0.6f), Ui.dp(this, 1)), Ui.round(0x00000000, r)));
+            item.setBackground(Ui.states(Ui.round(Ui.GOLD, r, 0xFFFFE5A6, Ui.dp(this, 2)), Ui.round(0xFF211A3D, r, Ui.GOLD, Ui.dp(this, 1)), Ui.round(0x00000000, r)));
             item.setPadding(Ui.dp(this, 13), 0, Ui.dp(this, 12), 0);
             item.setFocusable(true);
             item.setClickable(true);
@@ -121,26 +137,79 @@ public class HomeActivity extends Activity {
             railItems[i] = item;
             railLabels[i] = label;
         }
-        root.addView(rail, Ui.flp(railClosed, Ui.MATCH, Gravity.START));
+        FrameLayout.LayoutParams railLayout = Ui.flp(railClosed, Ui.MATCH, Gravity.START);
+        railLayout.setMargins(Ui.dp(this, 6), Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        root.addView(rail, railLayout);
+        cp.leftMargin = railClosed + Ui.dp(this, 6);
         zap = new NumberZap(this, this::playChannel);
         zap.setTranslationZ(40f);
         root.addView(zap, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
-        trialClock=Ui.text(this,"",12,Ui.GOLD,Ui.BOLD);
-        trialClock.setPadding(Ui.dp(this,9),Ui.dp(this,4),Ui.dp(this,9),Ui.dp(this,4));
-        trialClock.setBackground(Ui.round(0xEE241C3A,Ui.dp(this,12),0xFF706052,Ui.dp(this,1)));
-        FrameLayout.LayoutParams clockPosition=Ui.flp(Ui.WRAP,Ui.WRAP,Gravity.TOP|Gravity.END);
-        clockPosition.topMargin=Ui.dp(this,7);
-        clockPosition.rightMargin=Ui.dp(this,16);
-        root.addView(trialClock,clockPosition);
+        trialClock = Ui.row(this);
+        trialClock.setPadding(Ui.dp(this, 7), Ui.dp(this, 3), Ui.dp(this, 4), Ui.dp(this, 3));
+        trialRing = new AccountScreen.Ring(this, true);
+        trialRing.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        trialClock.addView(trialRing, Ui.lp(Ui.dp(this, 21), Ui.dp(this, 21)));
+        LinearLayout time = Ui.column(this);
+        TextView label = Ui.kicker(this, "Teste grátis");
+        label.setTextSize(9);
+        time.addView(label);
+        trialTime = Ui.display(this, "", 13);
+        time.addView(trialTime);
+        trialClock.addView(time, Ui.lp(Ui.WRAP, Ui.WRAP));
+        Ui.margins(time, Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
+        trialAction = Ui.button(this, "Assinar", true);
+        trialAction.setTextSize(10);
+        trialAction.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+        trialAction.setOnClickListener(v -> {
+            showKey("account");
+            if (screens[current] instanceof AccountScreen) ((AccountScreen) screens[current]).focusPlans();
+        });
+        trialClock.addView(trialAction, Ui.lp(Ui.WRAP, Ui.dp(this, 25)));
+        FrameLayout.LayoutParams clockPosition = Ui.flp(Ui.WRAP, Ui.WRAP, Gravity.TOP | Gravity.END);
+        clockPosition.topMargin = Ui.dp(this, 5);
+        clockPosition.rightMargin = Ui.dp(this, 22);
+        root.addView(trialClock, clockPosition);
         trialClock.setVisibility(View.GONE);
         setContentView(root);
-        // Lineup de canais em segundo plano: números do controle funcionam em qualquer tela.
-        new Thread(() -> { try { Channels.load(this); } catch (Api.ApiException ignored) { } }).start();
+        root.getViewTreeObserver().addOnGlobalFocusChangeListener((oldF, newF) ->
+                setRailOpen(!paymentOnly && newF != null && isInside(newF, rail)));
+        if (getIntent().getBooleanExtra("open_account", false)) restrictToPlans();
+        else {
+            if (Channels.current() == null)
+                new Thread(() -> { try { Channels.load(this); } catch (Api.ApiException ignored) { } }).start();
+            show(0);
+            content.post(() -> { if (current == 0) screens[0].focusDefault(); });
+        }
+    }
 
-        root.getViewTreeObserver().addOnGlobalFocusChangeListener((oldF, newF) -> setRailOpen(newF != null && isInside(newF, rail)));
+    void restrictToPlans() {
+        if (paymentOnly) return;
+        paymentOnly = true;
+        Api.setCatalogCacheAllowed(false);
+        trialClock.setVisibility(View.GONE);
+        rail.setVisibility(View.GONE);
+        zap.cancel();
+        FrameLayout.LayoutParams layout = (FrameLayout.LayoutParams) content.getLayoutParams();
+        layout.leftMargin = 0;
+        content.setLayoutParams(layout);
+        content.setPadding(0, 0, 0, 0);
+        Catalog.clear();
+        showKey("account");
+        ((AccountScreen) screens[current]).setPlansOnly();
+        for (int i = 0; i < screens.length; i++) if (i != current && screens[i] != null) {
+            screens[i].onDestroy();
+            screens[i] = null;
+        }
+    }
 
-        if(getIntent().getBooleanExtra("open_account",false)){ sentToPayment=true; showKey("account"); }
-        else { show(0); content.post(() -> { if(current==0)screens[0].focusDefault(); }); }
+    boolean focusTrialAction() {
+        return trialClock.getVisibility() == View.VISIBLE && trialAction.requestFocus();
+    }
+
+    void openAfterRenewal() {
+        Api.setCatalogCacheAllowed(true);
+        startActivity(new android.content.Intent(this, HomeActivity.class));
+        finish();
     }
 
     private void setRailOpen(boolean open) {
@@ -150,8 +219,7 @@ public class HomeActivity extends Activity {
         ViewGroup.LayoutParams p = rail.getLayoutParams();
         p.width = open ? railOpenW : railClosed;
         rail.setLayoutParams(p);
-        if (open) rail.setBackground(Ui.fade(GradientDrawable.Orientation.LEFT_RIGHT, 0xFF0D0B20, 0xF20D0B20, 0xE60D0B20));
-        else rail.setBackgroundColor(0xFF0D0B20);
+
         rail.setTranslationZ(open ? 20f : 0f);
     }
 
@@ -169,7 +237,7 @@ public class HomeActivity extends Activity {
 
     /** Mostra a seção (sem mover o foco: o menu continua focado enquanto o usuário escolhe). */
     void show(int i) {
-        if (i == current) return;
+        if ((paymentOnly && !"account".equals(KEYS[i])) || i == current) return;
         if (current >= 0 && screens[current] instanceof AccountScreen) ((AccountScreen) screens[current]).onHide();
         current = i;
         if (screens[i] == null) screens[i] = create(i);
@@ -180,7 +248,12 @@ public class HomeActivity extends Activity {
     }
 
     void showKey(String key) {
-        for (int i = 0; i < KEYS.length; i++) if (KEYS[i].equals(key)) { show(i); screens[i].focusDefault(); return; }
+        for (int i = 0; i < KEYS.length; i++) if (KEYS[i].equals(key)) {
+            if (paymentOnly && !"account".equals(key)) return;
+            show(i);
+            screens[i].focusDefault();
+            return;
+        }
     }
 
     /** Recria as seções de catálogo (ex.: ao mostrar/ocultar conteúdo adulto). */
@@ -200,7 +273,7 @@ public class HomeActivity extends Activity {
         if (status != null) { status.setText(e.getMessage()); status.setVisibility(View.VISIBLE); }
         if (e.code == 403 && current >= 0 && !"account".equals(KEYS[current])) {
             Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
-            showKey("account");
+            restrictToPlans();
         }
     }
 
@@ -215,6 +288,7 @@ public class HomeActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (paymentOnly) { super.onBackPressed(); return; }
         View f = getCurrentFocus();
         if (f != null && current >= 0 && isInside(f, content)) {
             if (screens[current].onBack()) return;
@@ -229,6 +303,7 @@ public class HomeActivity extends Activity {
 
     /** Número digitado no controle: toca o canal com a lista da categoria dele para zapear. */
     void playChannel(Channels.Channel ch) {
+        if (paymentOnly) return;
         Channels.Lineup l = Channels.current();
         java.util.List<Channels.Channel> list = l == null ? java.util.Collections.singletonList(ch) : l.bucket(ch.bucket);
         java.util.List<PlayQueue.Entry> q = new java.util.ArrayList<>();
@@ -241,9 +316,15 @@ public class HomeActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent ev) {
+        if (paymentOnly) return super.dispatchKeyEvent(ev);
         if (ev.getAction()==KeyEvent.ACTION_DOWN && ev.getKeyCode()==KeyEvent.KEYCODE_DPAD_LEFT && current>=0) {
             View focused=getCurrentFocus();
             if (focused!=null && isInside(focused,content)) {
+                if (screens[current] instanceof ChannelsScreen
+                        && ((ChannelsScreen) screens[current]).backFromList(focused)) {
+                    swallowUp = KeyEvent.KEYCODE_DPAD_LEFT;
+                    return true;
+                }
                 View next=focused.focusSearch(View.FOCUS_LEFT);
                 if (next==null || isInside(next,rail)) {
                     railItems[current].requestFocus();
@@ -277,7 +358,7 @@ public class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         clock.removeCallbacks(tick);
-        tick.run();
+        if (!paymentOnly) tick.run();
         if (!resumedOnce) { resumedOnce = true; return; }
         if (current >= 0 && screens[current] != null) screens[current].onResume();
     }

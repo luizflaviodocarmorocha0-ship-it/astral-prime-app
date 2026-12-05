@@ -130,8 +130,15 @@ public final class Api {
                 msg = j.has("erro") ? j.optString("erro") : null;
             } catch (Exception ignore) { }
             if (code == 200 && ok && session != null) {
+                boolean switched = !java.util.Objects.equals(user, u);
                 cookie = session;
                 user = u;
+                if (switched) {
+                    itemsCache.clear();
+                    catsCache.clear();
+                    Catalog.clear();
+                    Channels.invalidate();
+                }
                 Store.setAdultUnlocked(false);
                 recovery = null;
                 if(app!=null)SessionVault.clear(app);
@@ -259,7 +266,9 @@ public final class Api {
     // ---------- Catálogo ----------
 
     public static List<Category> categories(String type) throws ApiException {
-        List<Category> hit = catsCache.get(type);
+        String account = user;
+        String cacheKey = account + ":" + type;
+        List<Category> hit = catsCache.get(cacheKey);
         if (hit != null) return hit;
         List<Category> list = catalogGet(type, true, in -> {
             List<Category> out = new ArrayList<>();
@@ -283,12 +292,14 @@ public final class Api {
             r.endArray();
             return out;
         });
-        catsCache.put(type, list);
+        if (java.util.Objects.equals(account, user)) catsCache.put(cacheKey, list);
         return list;
     }
 
     public static List<Item> items(String type) throws ApiException {
-        List<Item> hit = itemsCache.get(type);
+        String account = user;
+        String cacheKey = account + ":" + type;
+        List<Item> hit = itemsCache.get(cacheKey);
         if (hit != null) return hit;
         // Parser em streaming: o catálogo de filmes pode ter dezenas de milhares de itens; só os
         // campos usados são guardados, para caber na memória de um Fire Stick.
@@ -346,7 +357,7 @@ public final class Api {
             r.endArray();
             return out;
         });
-        itemsCache.put(type, list);
+        if (java.util.Objects.equals(account, user)) itemsCache.put(cacheKey, list);
         return list;
     }
 
@@ -366,21 +377,6 @@ public final class Api {
     }
 
     static volatile long trialEndsAt;
-
-    static void startDeviceTrial(Context context) throws ApiException {
-        String id=android.provider.Settings.Secure.getString(context.getContentResolver(),
-                android.provider.Settings.Secure.ANDROID_ID);
-        if(id==null||!id.matches("[a-fA-F0-9]{8,32}")||"9774d56d682e549c".equalsIgnoreCase(id)||id.matches("0+"))
-            throw new ApiException(400,"Esta TV não disponibilizou um identificador para o teste.");
-        try {
-            byte[] digest=java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(("astral-prime-tv-v1:"+id).getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex=new StringBuilder(64);
-            for(byte value:digest) hex.append(String.format(java.util.Locale.ROOT,"%02x",value&255));
-            tvPost("/api/tv/trial/start",new JSONObject().put("device",hex.toString()),false,true);
-        } catch (ApiException error) { throw error; }
-        catch(Exception error) { throw new ApiException(400,"Não foi possível identificar esta TV."); }
-    }
 
     static void updateTrial(JSONObject profile) {
         trialEndsAt=0;
@@ -417,7 +413,7 @@ public final class Api {
             connection.setInstanceFollowRedirects(false);
             connection.setRequestMethod("POST");
             connection.setConnectTimeout(6000);
-            connection.setReadTimeout("/api/tv/trial/start".equals(route)?85000:8000);
+            connection.setReadTimeout(8000);
             connection.setRequestProperty("Content-Type", "application/json");
             connection.setRequestProperty("Accept", "application/json");
             connection.setRequestProperty("User-Agent", UA);
