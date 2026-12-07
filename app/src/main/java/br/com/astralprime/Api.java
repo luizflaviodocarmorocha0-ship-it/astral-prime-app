@@ -296,6 +296,10 @@ public final class Api {
         return list;
     }
 
+    /** Contagem de itens já lidos do catálogo (tela de carregamento); vale só para a thread atual. */
+    interface ParseProgress { void parsed(int count); }
+    static final ThreadLocal<ParseProgress> parseProgress = new ThreadLocal<>();
+
     public static List<Item> items(String type) throws ApiException {
         String account = user;
         String cacheKey = account + ":" + type;
@@ -303,6 +307,7 @@ public final class Api {
         if (hit != null) return hit;
         // Parser em streaming: o catálogo de filmes pode ter dezenas de milhares de itens; só os
         // campos usados são guardados, para caber na memória de um Fire Stick.
+        final ParseProgress progress = parseProgress.get();
         List<Item> list = catalogGet(type, false, in -> {
             List<Item> out = new ArrayList<>(4096);
             JsonReader r = new JsonReader(new InputStreamReader(in, StandardCharsets.UTF_8));
@@ -352,6 +357,7 @@ public final class Api {
                     it.name = it.name.replaceFirst("^\\s*\\+\\s*", "").trim();
                     if (it.categoryId == null) it.categoryId = "";
                     out.add(it);
+                    if (progress != null && (out.size() & 511) == 0) progress.parsed(out.size());
                 }
             }
             r.endArray();

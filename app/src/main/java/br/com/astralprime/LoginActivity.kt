@@ -159,8 +159,11 @@ class LoginActivity : ComponentActivity() {
                 val target = LoadingPhases.target(parts)
                 val cap = LoadingPhases.creepCap(parts)
                 when {
-                    shown < target -> { shown++; delay(14) }
-                    catalogError == null && shown < cap -> { shown++; delay(230) }
+                    // Sobe em passos de 1% num ritmo constante: mesmo quando várias partes terminam
+                    // juntas, cada fase aparece em sequência, sem saltos.
+                    shown < target -> { shown++; delay(38) }
+                    // Esperando a rede: avança cada vez mais devagar dentro da fase em andamento.
+                    catalogError == null && shown < cap -> { shown++; delay(320L + 90L * (shown - target)) }
                     else -> delay(60)
                 }
             }

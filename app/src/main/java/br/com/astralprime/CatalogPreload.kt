@@ -41,17 +41,17 @@ internal object CatalogPreload {
             val tasks: List<Future<*>> = listOf(
                 pool.submit<Unit> {
                     retrying("canais") { Api.categories("live") }; mark(LIVE, 0.15f)
-                    retrying("canais") { Api.items("live") }; mark(LIVE, 0.6f)
+                    retrying("canais") { counted(app, "live", 0.15f, 0.6f) { f -> mark(LIVE, f) } }; mark(LIVE, 0.6f)
                     retrying("canais") { Channels.load(app) }; mark(LIVE, 1f)
                 },
                 pool.submit<Unit> {
                     retrying("filmes") { Api.categories("movie") }; mark(MOVIE, 0.15f)
-                    retrying("filmes") { Api.items("movie") }; mark(MOVIE, 0.65f)
+                    retrying("filmes") { counted(app, "movie", 0.15f, 0.65f) { f -> mark(MOVIE, f) } }; mark(MOVIE, 0.65f)
                     retrying("filmes") { prepareVod("movie") }; mark(MOVIE, 1f)
                 },
                 pool.submit<Unit> {
                     retrying("séries") { Api.categories("series") }; mark(SERIES, 0.15f)
-                    retrying("séries") { Api.items("series") }; mark(SERIES, 0.65f)
+                    retrying("séries") { counted(app, "series", 0.15f, 0.65f) { f -> mark(SERIES, f) } }; mark(SERIES, 0.65f)
                     retrying("séries") { prepareVod("series") }; mark(SERIES, 1f)
                 },
             )
@@ -65,6 +65,23 @@ internal object CatalogPreload {
             android.util.Log.i("AstralPreload", "catálogo pronto em ${SystemClock.elapsedRealtime() - started} ms")
         } finally {
             pool.shutdownNow()
+        }
+    }
+
+    /**
+     * Baixa e lê o catálogo informando o andamento pela quantidade de itens já lidos, comparada
+     * com o tamanho da última vez (ou uma estimativa na primeira) — a barra anda junto com o download.
+     */
+    private fun counted(app: Context, type: String, from: Float, to: Float, report: (Float) -> Unit): List<Item> {
+        val prefs = app.getSharedPreferences("catalog_sizes", Context.MODE_PRIVATE)
+        val expected = prefs.getInt(type, when (type) { "live" -> 4000; "series" -> 6000; else -> 20000 }).coerceAtLeast(500)
+        Api.parseProgress.set(Api.ParseProgress { n -> report(from + (to - from) * minOf(0.97f, n.toFloat() / expected)) })
+        try {
+            val list = Api.items(type)
+            prefs.edit().putInt(type, list.size).apply()
+            return list
+        } finally {
+            Api.parseProgress.remove()
         }
     }
 

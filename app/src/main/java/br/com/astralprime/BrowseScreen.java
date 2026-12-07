@@ -32,6 +32,9 @@ public class BrowseScreen implements Screen {
     private final Hero hero;
     /** Destaque das salas (Filmes e Séries); null no Início. */
     private final SalaHeader header;
+    /** Destaque recolhido enquanto se navega da 2ª prateleira para baixo (2 categorias por tela). */
+    private boolean headerCollapsed;
+    private Item headerItem;
     private final Rows rows;
     private final ProgressBar progress;
     private final TextView status;
@@ -96,6 +99,7 @@ public class BrowseScreen implements Screen {
             content.addView(rows, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
             content.addView(heroBox, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
             root.addView(content, Ui.lp(Ui.MATCH, 0, 0.47f));
+            rows.setRowFocus(row -> setHeaderCollapsed(row >= 1));
         } else {
             header = null;
             // Capa ocupa a tela; Top 10 e coletâneas ficam na metade de baixo, sobre o degradê.
@@ -110,7 +114,10 @@ public class BrowseScreen implements Screen {
         }
         rows.setListener(new Rows.Listener() {
             @Override public void onFocus(Item it) {
-                if (header != null) header.show(it);
+                if (header != null) {
+                    headerItem = it;
+                    if (!headerCollapsed) header.show(it); // recolhido: nada de imagem ou /api/info à toa
+                }
                 if (hero == null) return;
                 hero.show(it, categoryName(it));
                 hero.setBadge(rankBadge.get(it.key()));
@@ -247,6 +254,18 @@ public class BrowseScreen implements Screen {
         return out;
     }
 
+    private void setHeaderCollapsed(boolean collapse) {
+        if (header == null || collapse == headerCollapsed) return;
+        headerCollapsed = collapse;
+        if (collapse) {
+            header.stopPreview();
+            header.setVisibility(View.GONE);
+        } else {
+            header.setVisibility(header.hasItem() || headerItem != null ? View.VISIBLE : View.INVISIBLE);
+            if (headerItem != null) header.show(headerItem);
+        }
+    }
+
     private boolean focusActiveChip() {
         if (chipScroll.getVisibility() != View.VISIBLE) return false;
         for (int i = 0; i < chips.getChildCount(); i++)
@@ -291,6 +310,7 @@ public class BrowseScreen implements Screen {
         status.setVisibility(rows.rowCount() == 0 ? View.VISIBLE : View.GONE);
         if (rows.rowCount() == 0) status.setText("Nenhum título disponível nesta seleção.");
         if (header != null) {
+            headerCollapsed = false;
             Item first = null;
             for (Rows.Row row : list) if (!row.items.isEmpty()) { first = row.items.get(0); break; }
             header.show(first);
@@ -374,7 +394,7 @@ public class BrowseScreen implements Screen {
                 failures++;
                 if (error.code == 401 || error.code == 403 || error.code == 429 || failures == 3) break;
             }
-            if ((i + 1) % 8 == 0) publishGenres(platform, task, initial, all);
+            // Publica uma vez só, no fim: menos redesenho enquanto a pessoa navega.
         }
         if (task == token) {
             if (max > 0) publishGenres(platform, task, initial, all);
@@ -564,6 +584,7 @@ public class BrowseScreen implements Screen {
     public boolean onBack() {
         View f = a.getCurrentFocus();
         if (f != null && HomeActivity.isInside(f, rows) && chipScroll.getVisibility() == View.VISIBLE && chips.getChildCount() > 0) {
+            setHeaderCollapsed(false);
             for (int i = 0; i < chips.getChildCount(); i++) if (chips.getChildAt(i).isActivated()) { chips.getChildAt(i).requestFocus(); return true; }
             chips.getChildAt(0).requestFocus();
             return true;

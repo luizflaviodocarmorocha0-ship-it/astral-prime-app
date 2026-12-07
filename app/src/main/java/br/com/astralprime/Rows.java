@@ -82,6 +82,12 @@ public class Rows extends RecyclerView {
     }
 
     public void setListener(Listener l) { listener = l; }
+
+    /** Avisa qual prateleira recebeu o foco (as salas recolhem o destaque abaixo da primeira). */
+    public interface RowFocus { void onRow(int row); }
+    private RowFocus rowFocus;
+    private int focusedRow = -1;
+    public void setRowFocus(RowFocus f) { rowFocus = f; }
     void setCompact(boolean compact) { this.compact = compact; }
     void setFitPosters(boolean fit) { fitPosters = fit; }
     void setPlatformBadges(boolean visible) { platformBadges = visible; }
@@ -100,14 +106,24 @@ public class Rows extends RecyclerView {
         rows.clear();
         for (Row r : list) if (r.items != null && !r.items.isEmpty()) rows.add(r);
         memory.clear();
+        focusedRow = -1;
         adapter.notifyDataSetChanged();
         scrollToPosition(0);
     }
 
     public int rowCount() { return rows.size(); }
 
+    /**
+     * Troca as prateleiras sem tirar o foco de quem está navegando: só as linhas que mudaram são
+     * redesenhadas, e o cartão em foco volta ao lugar se o Android o tiver perdido no meio da troca
+     * (antes o foco caía no primeiro item da tela, o chip "Todos").
+     */
     void updateHome(List<Row> list) {
         int previous = rows.size();
+        boolean hadFocus = hasFocus();
+        int keepRow = hadFocus ? focusedRow : -1;
+        int keepCard = keepRow >= 0 ? memoryOf(keepRow) : 0;
+        List<Row> old = new ArrayList<>(rows);
         Map<String, Integer> remembered = new HashMap<>();
         for (int i = 0; i < rows.size(); i++) remembered.put(rows.get(i).title, memoryOf(i));
         rows.clear();
@@ -117,8 +133,35 @@ public class Rows extends RecyclerView {
             if (position != null) memory.put(rows.size(), Math.min(position, row.items.size() - 1));
             rows.add(row);
         }
-        adapter.notifyDataSetChanged();
+        if (old.size() == rows.size()) {
+            for (int i = 0; i < rows.size(); i++) {
+                Row before = old.get(i), now = rows.get(i);
+                if (before == now || (i == keepRow && sameItems(before, now))) continue;
+                adapter.notifyItemChanged(i);
+            }
+        } else adapter.notifyDataSetChanged();
         if (previous == 0) scrollToPosition(0);
+        if (keepRow >= 0 && keepRow < rows.size()) {
+            final int row = keepRow, card = Math.min(keepCard, rows.get(keepRow).items.size() - 1);
+            post(() -> { if (!hasFocus() && isShown()) focusAt(row, card); });
+        }
+    }
+
+    private static boolean sameItems(Row a, Row b) {
+        if (a.items.size() != b.items.size() || !a.title.equals(b.title)) return false;
+        for (int i = 0; i < a.items.size(); i++) if (!a.items.get(i).key().equals(b.items.get(i).key())) return false;
+        return true;
+    }
+
+    /** Foca um cartão específico (linha, posição). */
+    void focusAt(int row, int card) {
+        if (row < 0 || row >= rows.size()) return;
+        memory.put(row, Math.max(0, card));
+        scrollToPosition(row);
+        post(() -> {
+            ViewHolder vh = findViewHolderForAdapterPosition(row);
+            if (vh instanceof Adapter.RowVH) ((Adapter.RowVH) vh).list.focusPosition(memoryOf(row));
+        });
     }
 
     /** Foca o primeiro cartão da primeira linha (ou da linha lembrada). */
@@ -225,7 +268,11 @@ public class Rows extends RecyclerView {
         Row row;
         int rowIndex;
 
-        void bind(Row r, int index) { row = r; rowIndex = index; notifyDataSetChanged(); }
+        void bind(Row r, int index) {
+            // Mesma prateleira no mesmo lugar: nada a redesenhar (e o foco do cartão fica onde está).
+            if (r == row && index == rowIndex) return;
+            row = r; rowIndex = index; notifyDataSetChanged();
+        }
 
         class VH extends ViewHolder {
             final ImageView image, badge;
@@ -323,6 +370,10 @@ public class Rows extends RecyclerView {
                 int p = vh.getBindingAdapterPosition();
                 if (!has || p == NO_POSITION || row == null) return;
                 memory.put(rowIndex, p);
+                if (focusedRow != rowIndex) {
+                    focusedRow = rowIndex;
+                    if (rowFocus != null) rowFocus.onRow(rowIndex);
+                }
                 if (listener != null) listener.onFocus(row.items.get(p));
             });
             focusable.setOnClickListener(view -> {
