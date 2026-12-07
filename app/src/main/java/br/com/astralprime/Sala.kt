@@ -35,6 +35,16 @@ internal class Sala private constructor(
     fun background(): Drawable = GlowDrawable(base, glow, curtain)
 
     companion object {
+        /** Nome sem ano, qualidade ou etiquetas, para não repetir o mesmo título no Top 10. */
+        @JvmStatic
+        fun cleanTitle(name: String?): String {
+            var n = name.orEmpty()
+            n = Rx.all(n, "(?i)\\s*\\[[^\\]]*\\]", "")
+            n = Rx.all(n, "\\s*\\((19|20)\\d{2}\\)\\s*$", "")
+            n = Rx.all(n, "(?i)\\s*\\b(4k|uhd|fhd|hd)\\b\\s*$", "")
+            return n.trim().uppercase(java.util.Locale.ROOT)
+        }
+
         @JvmStatic
         fun of(platform: String?, series: Boolean): Sala {
             val kind = if (series) "séries" else "filmes"

@@ -41,6 +41,9 @@ public class Hero extends FrameLayout {
     private final LinearLayout col;
     private final TextView badge;
     private boolean fullBleed;
+    /** Filmes e Séries: sem logo acima do título (os chips já mostram a plataforma), sinopse em 2 linhas. */
+    private boolean sala;
+    private float shelfTop = BrowseScreen.HOME_SHELF_TOP;
     private int insetLeft;
     private int ambientBase=Ui.BG, ambientEnd=Ui.BG;
 
@@ -162,6 +165,24 @@ public class Hero extends FrameLayout {
         requestLayout();
     }
 
+    /**
+     * Capa das salas de Filmes e Séries: igual à do Início, com as prateleiras a partir de
+     * `shelfTop` (fração da altura) e espaço em cima para os chips das plataformas.
+     */
+    public void setSala(float shelfTop) {
+        sala = true;
+        this.shelfTop = shelfTop;
+        plot.setMaxLines(2);
+        platLogo.setVisibility(GONE);
+        requestLayout();
+    }
+
+    /** Cores do selo (padrão dourado; nas salas, a cor da plataforma). */
+    public void setBadgeStyle(int background, int text) {
+        badge.setBackground(Ui.round(background, Ui.dp(getContext(), 4)));
+        badge.setTextColor(text);
+    }
+
     /** Selo do Top 10 ("Nº 3 HOJE") ou null para esconder. */
     public void setBadge(String text) {
         badge.setVisibility(text == null ? GONE : VISIBLE);
@@ -193,7 +214,7 @@ public class Hero extends FrameLayout {
 
     /** Logo da plataforma acima do título (Netflix, Max, Globoplay...). */
     private void showLogo(String plat) {
-        String logo = Logos.platform(plat);
+        String logo = sala ? null : Logos.platform(plat);
         platLogo.setVisibility(logo == null ? GONE : VISIBLE);
         if (logo != null) ImageLoader.load(platLogo, logo, Ui.dp(getContext(), 120), android.R.color.transparent, true);
     }
@@ -297,7 +318,7 @@ public class Hero extends FrameLayout {
         preview.setLayoutParams(video);
         if (fullBleed) {
             // Texto termina logo acima de onde começam as prateleiras.
-            int shelves = Math.round(height * (1f - BrowseScreen.HOME_SHELF_TOP));
+            int shelves = Math.round(height * (1f - shelfTop));
             col.setPadding(insetLeft, Ui.dp(getContext(), 20), Ui.dp(getContext(), 12), shelves + Ui.dp(getContext(), 16));
             FrameLayout.LayoutParams text = (FrameLayout.LayoutParams) col.getLayoutParams();
             text.rightMargin = Math.round(width * 0.40f);
@@ -306,10 +327,10 @@ public class Hero extends FrameLayout {
             shade.height = Math.round(height * 0.62f);
             fadeY.setLayoutParams(shade);
             FrameLayout.LayoutParams cover = (FrameLayout.LayoutParams) poster.getLayoutParams();
-            cover.height = Math.round(height * (BrowseScreen.HOME_SHELF_TOP - 0.08f));
+            cover.height = Math.round(height * (shelfTop - (sala ? 0.2f : 0.08f)));
             cover.width = cover.height * 2 / 3;
             cover.gravity = Gravity.TOP | Gravity.END;
-            cover.setMargins(0, Ui.dp(getContext(), 40), Ui.dp(getContext(), 48), 0);
+            cover.setMargins(0, Ui.dp(getContext(), sala ? 104 : 40), Ui.dp(getContext(), 48), 0);
             poster.setLayoutParams(cover);
         }
     }

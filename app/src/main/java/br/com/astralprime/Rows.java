@@ -90,24 +90,25 @@ public class Rows extends RecyclerView {
     public void setRowFocus(RowFocus f) { rowFocus = f; }
 
     /**
-     * Pôsteres do tamanho certo para caber `count` prateleiras inteiras na altura desta lista
-     * (com o topo em `topPx`). Calculado uma vez pela altura real da tela da TV.
+     * Prateleiras "uma por tela" (ou `count` por tela): cada prateleira ocupa exatamente a altura
+     * disponível dividida por `count`, e a próxima começa rente à borda de baixo — nenhum título
+     * da seguinte aparece. Os pôsteres são calculados para caber nessa altura.
      */
-    private int fitRows, fitTop, fitCardHeight;
-    void setFitRows(int count, int topPx) { fitRows = count; fitTop = topPx; }
+    private int fitRows, fitRowHeight, fitCardHeight;
+    void setFitRows(int count) { fitRows = count; }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         if (fitRows <= 0 || h <= 0) return;
         Context c = getContext();
-        // Por prateleira: título (~30) + respiro do título (8) + margem da lista (12) + espaço até a
-        // próxima (14) + folga do zoom de foco (8).
-        int perRow = (h - fitTop - getPaddingBottom()) / fitRows;
-        int card = Math.max(Ui.dp(c, 92), Math.min(Ui.dp(c, 150), perRow - Ui.dp(c, 72)));
-        if (card == fitCardHeight) return;
+        int perRow = (h - getPaddingTop() - getPaddingBottom()) / fitRows;
+        // Por prateleira: título (~30) + respiro do título (8) + margem da lista (12) + folga do zoom (24).
+        int card = Math.max(Ui.dp(c, 92), Math.min(Ui.dp(c, 150), perRow - Ui.dp(c, 74)));
+        if (card == fitCardHeight && perRow == fitRowHeight) return;
         fitCardHeight = card;
+        fitRowHeight = perRow;
         if (adapter.getItemCount() == 0) return; // ainda sem prateleiras: os cartões já nascem no tamanho novo
-        // Fora da passada de layout: recria os cartões no tamanho novo e devolve o foco.
+        // Fora da passada de layout: recria as prateleiras no tamanho novo e devolve o foco.
         post(() -> {
             boolean hadFocus = hasFocus();
             int row = focusedRow, pos = row >= 0 ? memoryOf(row) : 0;
@@ -232,8 +233,8 @@ public class Rows extends RecyclerView {
         public RowVH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             Context c = parent.getContext();
             LinearLayout v = Ui.column(c);
-            v.setLayoutParams(new RecyclerView.LayoutParams(Ui.MATCH, Ui.WRAP));
-            v.setPadding(0, 0, 0, Ui.dp(c, 14));
+            v.setLayoutParams(new RecyclerView.LayoutParams(Ui.MATCH, fitRowHeight > 0 ? fitRowHeight : Ui.WRAP));
+            v.setPadding(0, 0, 0, fitRowHeight > 0 ? 0 : Ui.dp(c, 14));
             LinearLayout head = Ui.row(c);
             head.setPadding(Ui.dp(c, 4), 0, 0, Ui.dp(c, 8));
             ImageView lg = new ImageView(c);

@@ -183,8 +183,12 @@ public class HomeActivity extends Activity {
         }
     }
 
-    /** Início ocupa a tela toda (capa atrás do menu); as outras seções ficam ao lado do menu. */
-    boolean fullBleed() { return current >= 0 && "home".equals(KEYS[current]) && !paymentOnly; }
+    /** Início, Filmes e Séries ocupam a tela toda (capa atrás do menu); as outras ficam ao lado do menu. */
+    boolean fullBleed() {
+        if (current < 0 || paymentOnly) return false;
+        String key = KEYS[current];
+        return "home".equals(key) || "movie".equals(key) || "series".equals(key);
+    }
 
     int railInset() { return railClosed + Ui.dp(this, 6); }
 

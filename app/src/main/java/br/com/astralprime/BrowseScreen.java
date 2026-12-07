@@ -23,20 +23,18 @@ public class BrowseScreen implements Screen {
     public static final String HOME = "home";
     /** Fração da altura em que as prateleiras do Início começam (o resto de cima é a capa). */
     static final float HOME_SHELF_TOP = 0.53f;
+    /** Nas salas a capa desce um pouco para dar lugar aos chips das plataformas. */
+    static final float SALA_SHELF_TOP = 0.56f;
 
     private final HomeActivity a;
     private final String mode; // home | movie | series
     private final LinearLayout root;
     private final LinearLayout chips;
     private final HorizontalScrollView chipScroll;
+    /** Capa em tela cheia do título em foco (Início, Filmes e Séries). */
     private final Hero hero;
-    /** Destaque das salas (Filmes e Séries); null no Início. */
-    private final SalaHeader header;
-    /** Destaque recolhido enquanto se navega da 2ª prateleira para baixo (2 categorias por tela). */
-    private boolean headerCollapsed;
-    private int headerHeight;
-    private static final float ROWS_TOP = 6;
-    private Item headerItem;
+    /** Sala atual (Filmes e Séries): selo e cores da plataforma; null no Início. */
+    private Sala sala;
     private final Rows rows;
     private final ProgressBar progress;
     private final TextView status;
@@ -58,85 +56,60 @@ public class BrowseScreen implements Screen {
     public BrowseScreen(HomeActivity a, String mode) {
         this.a = a;
         this.mode = mode;
+        boolean home = HOME.equals(mode);
         root = Ui.column(a);
-        int pad = Ui.dp(a, 28);
-        if (HOME.equals(mode)) root.setPadding(0, 0, 0, 0);
-        else root.setPadding(pad, Ui.dp(a, 22), 0, 0);
+        root.setPadding(0, 0, 0, 0);
+        int inset = a.railInset() + Ui.dp(a, 22);
 
         chips = Ui.row(a);
         chipScroll = new HorizontalScrollView(a);
         chipScroll.setHorizontalScrollBarEnabled(false);
         chipScroll.setClipToPadding(false);
         chipScroll.addView(chips);
-        root.addView(chipScroll, Ui.lp(Ui.MATCH, Ui.WRAP));
-        if (HOME.equals(mode)) chipScroll.setVisibility(View.GONE);
+        // Chips abaixo do relógio do teste grátis (canto de cima), por cima da capa.
+        chipScroll.setPadding(inset, Ui.dp(a, 60), Ui.dp(a, 24), Ui.dp(a, 4));
+        if (home) chipScroll.setVisibility(View.GONE);
         FrameLayout heroBox = new FrameLayout(a);
         rows = new Rows(a);
-        hero = HOME.equals(mode) ? new Hero(a, rows) : null;
-        if (hero != null) {
-            hero.setFullBleed(a.railInset() + Ui.dp(a, 22));
-            heroBox.addView(hero, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
-        }
+        // Mesma tela do Início: capa do título em foco de ponta a ponta (com a prévia) e as
+        // prateleiras na parte de baixo, uma categoria por vez.
+        hero = new Hero(a, rows);
+        hero.setFullBleed(inset);
+        if (!home) hero.setSala(SALA_SHELF_TOP);
+        heroBox.addView(hero, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
         progress = new ProgressBar(a);
         heroBox.addView(progress, Ui.flp(Ui.dp(a, 40), Ui.dp(a, 40), Gravity.CENTER));
         status = Ui.text(a, "", 16, Ui.MUTED, Ui.MEDIUM);
         status.setVisibility(View.GONE);
         heroBox.addView(status, Ui.flp(Ui.WRAP, Ui.WRAP, Gravity.CENTER));
-        LinearLayout.LayoutParams hp = hero == null ? Ui.lp(Ui.MATCH, Ui.MATCH) : Ui.lp(Ui.MATCH, 0, 0.46f);
-        hp.topMargin = Ui.dp(a, 6);
         rows.setCompact(true);
-        rows.setFitPosters(hero != null);
-        rows.setPadding(0, Ui.dp(a, 9), 0, Ui.dp(a, 12));
-        if (hero == null) {
-            // Sala: o destaque (selo, título, botões e capa) fica POR CIMA da metade de cima das
-            // prateleiras. As prateleiras têm sempre a mesma altura (pôsteres calculados para caber
-            // 2 categorias inteiras); recolher o destaque só muda o recuo do topo, sem recriar nada.
-            header = new SalaHeader(a, "series".equals(mode));
-            header.setVisibility(View.INVISIBLE);
-            header.setExits(new SalaHeader.Exits() {
-                @Override public void down() { rows.focusFirst(); }
-                @Override public boolean up() { return focusActiveChip(); }
-            });
-            FrameLayout content = new FrameLayout(a);
-            content.addView(rows, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
-            content.addView(heroBox, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
-            content.addView(header, Ui.flp(Ui.MATCH, 0, Gravity.TOP));
-            root.addView(content, Ui.lp(Ui.MATCH, 0, 1f));
-            rows.setFitRows(2, Ui.dp(a, ROWS_TOP));
-            content.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                int height = b - t;
-                if (height <= 0 || height == ob - ot) return;
-                headerHeight = Math.round(height * 0.5f);
-                android.view.ViewGroup.LayoutParams hp2 = header.getLayoutParams();
-                hp2.height = headerHeight;
-                header.setLayoutParams(hp2);
-                applyRowsTop();
-            });
-            rows.setRowFocus(row -> setHeaderCollapsed(row >= 1));
-        } else {
-            header = null;
-            // Capa ocupa a tela; Top 10 e coletâneas ficam na metade de baixo, sobre o degradê.
-            FrameLayout stage = new FrameLayout(a);
-            stage.addView(heroBox, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
-            LinearLayout overlay = Ui.column(a);
-            overlay.addView(new View(a), Ui.lp(Ui.MATCH, 0, HOME_SHELF_TOP));
-            overlay.addView(rows, Ui.lp(Ui.MATCH, 0, 1f - HOME_SHELF_TOP));
-            rows.setPadding(a.railInset() + Ui.dp(a, 22), Ui.dp(a, 4), 0, Ui.dp(a, 12));
-            stage.addView(overlay, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
-            root.addView(stage, Ui.lp(Ui.MATCH, 0, 1f));
-        }
+        rows.setFitPosters(true);
+        rows.setFitRows(1);
+        float shelfTop = home ? HOME_SHELF_TOP : SALA_SHELF_TOP;
+        FrameLayout stage = new FrameLayout(a);
+        stage.addView(heroBox, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
+        LinearLayout overlay = Ui.column(a);
+        overlay.addView(new View(a), Ui.lp(Ui.MATCH, 0, shelfTop));
+        overlay.addView(rows, Ui.lp(Ui.MATCH, 0, 1f - shelfTop));
+        rows.setPadding(inset, Ui.dp(a, 4), 0, 0);
+        stage.addView(overlay, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
+        stage.addView(chipScroll, Ui.flp(Ui.MATCH, Ui.WRAP, Gravity.TOP));
+        root.addView(stage, Ui.lp(Ui.MATCH, 0, 1f));
         rows.setListener(new Rows.Listener() {
             @Override public void onFocus(Item it) {
-                if (header != null) {
-                    headerItem = it;
-                    if (!headerCollapsed) header.show(it); // recolhido: nada de imagem ou /api/info à toa
-                }
-                if (hero == null) return;
                 hero.show(it, categoryName(it));
-                hero.setBadge(rankBadge.get(it.key()));
+                hero.setBadge(badgeOf(it));
             }
             @Override public void onClick(Item it, List<Item> row, int index) { Nav.open(a, it, row, index); }
         });
+    }
+
+    /** Selo da capa: "Nº 3 HOJE" no Top 10; nas salas, "SÓ NA NETFLIX" etc. */
+    private String badgeOf(Item it) {
+        if (it == null) return null;
+        if (sala == null) return rankBadge.get(it.key());
+        if (it.rank > 0 && platform == null) return "Nº " + it.rank + " HOJE";
+        return platform == null ? null : sala.badge;
     }
 
     private String categoryName(Item it) {
@@ -193,7 +166,6 @@ public class BrowseScreen implements Screen {
         c.setOnKeyListener((v, key, event) -> {
             if (event.getAction() != android.view.KeyEvent.ACTION_DOWN) return false;
             if (key != android.view.KeyEvent.KEYCODE_DPAD_DOWN || rows.rowCount() == 0) return false;
-            if (header != null && header.focusPlay()) return true;
             rows.focusFirst();
             return true;
         });
@@ -205,11 +177,9 @@ public class BrowseScreen implements Screen {
         rows.setPlatformBadges(false); // salas já mostram a plataforma; Todos não cita a origem
         for (int i = 0; i < chips.getChildCount(); i++) chips.getChildAt(i).setActivated(chips.getChildAt(i).getTag() == p);
         applyTheme(PlatformTheme.of(p == null ? null : p.label));
-        if (header != null) {
-            Sala sala = Sala.of(p == null ? null : p.label, "series".equals(mode));
-            header.setSala(sala);
-            root.setBackground(sala.background());
-        }
+        sala = Sala.of(p == null ? null : p.label, "series".equals(mode));
+        if (p == null) hero.setBadgeStyle(Ui.GOLD, 0xFF211606);
+        else hero.setBadgeStyle(sala.accent, sala.onAccent);
         status.setVisibility(View.GONE);
         if (p != null) { showImmersiveAsync(p); return; }
         final int task = ++token;
@@ -257,7 +227,7 @@ public class BrowseScreen implements Screen {
                 if (round >= list.size() || out.size() >= 10) continue;
                 any = true;
                 Item it = list.get(round);
-                if (!seen.add(SalaHeader.cleanTitle(it.name))) continue;
+                if (!seen.add(Sala.cleanTitle(it.name))) continue;
                 Item copy = it.copy();
                 copy.rank = out.size() + 1;
                 out.add(copy);
@@ -265,28 +235,6 @@ public class BrowseScreen implements Screen {
             if (!any) break;
         }
         return out;
-    }
-
-    private void setHeaderCollapsed(boolean collapse) {
-        if (header == null || collapse == headerCollapsed) return;
-        headerCollapsed = collapse;
-        if (collapse) {
-            header.stopPreview();
-            header.setVisibility(View.GONE);
-        } else {
-            header.setVisibility(header.hasItem() || headerItem != null ? View.VISIBLE : View.INVISIBLE);
-            if (headerItem != null) header.show(headerItem);
-        }
-        applyRowsTop();
-    }
-
-    /** Recuo do topo das prateleiras: abaixo do destaque, ou quase no topo quando recolhido. */
-    private void applyRowsTop() {
-        if (header == null) return;
-        int top = headerCollapsed || headerHeight == 0 ? Ui.dp(a, ROWS_TOP) : headerHeight + Ui.dp(a, 2);
-        if (rows.getPaddingTop() == top) return;
-        rows.setPadding(0, top, 0, Ui.dp(a, 10));
-        rows.alignFocusedRow();
     }
 
     private boolean focusActiveChip() {
@@ -301,6 +249,7 @@ public class BrowseScreen implements Screen {
         root.setBackground(t.isDefault() ? null
                 : Ui.fade(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, t.bgTop, t.bgBottom, t.bgBottom));
         rows.setTheme(t);
+        hero.setTheme(t);
     }
 
     /**
@@ -332,14 +281,10 @@ public class BrowseScreen implements Screen {
         rows.setRows(list);
         status.setVisibility(rows.rowCount() == 0 ? View.VISIBLE : View.GONE);
         if (rows.rowCount() == 0) status.setText("Nenhum título disponível nesta seleção.");
-        if (header != null) {
-            headerCollapsed = false;
-            applyRowsTop();
-            Item first = null;
-            for (Rows.Row row : list) if (!row.items.isEmpty()) { first = row.items.get(0); break; }
-            header.show(first);
-            header.setVisibility(header.hasItem() && rows.rowCount() > 0 ? View.VISIBLE : View.INVISIBLE);
-        }
+        Item first = null;
+        for (Rows.Row row : list) if (!row.items.isEmpty()) { first = row.items.get(0); break; }
+        hero.setVisibility(first == null ? View.INVISIBLE : View.VISIBLE);
+        if (first != null) { hero.show(first, categoryName(first)); hero.setBadge(badgeOf(first)); }
     }
 
     private static List<Item> preview(List<Item> items) {
@@ -532,7 +477,7 @@ public class BrowseScreen implements Screen {
         if (firstLoad || !rows.hasFocus()) {
             Item featured = list.get(0).items.get(0);
             hero.show(featured, categoryName(featured));
-            hero.setBadge(rankBadge.get(featured.key()));
+            hero.setBadge(badgeOf(featured));
         }
     }
 
@@ -608,7 +553,6 @@ public class BrowseScreen implements Screen {
     public boolean onBack() {
         View f = a.getCurrentFocus();
         if (f != null && HomeActivity.isInside(f, rows) && chipScroll.getVisibility() == View.VISIBLE && chips.getChildCount() > 0) {
-            setHeaderCollapsed(false);
             for (int i = 0; i < chips.getChildCount(); i++) if (chips.getChildAt(i).isActivated()) { chips.getChildAt(i).requestFocus(); return true; }
             chips.getChildAt(0).requestFocus();
             return true;
@@ -623,5 +567,5 @@ public class BrowseScreen implements Screen {
         if (loaded && !rows.hasFocus()) showPlatform(platform);
     }
 
-    @Override public void onDestroy() { token++; homeLoader.shutdownNow(); shelves.shutdownNow(); genreWorker.shutdownNow(); platformRows.clear(); if (hero != null) hero.release(); if (header != null) header.release(); }
+    @Override public void onDestroy() { token++; homeLoader.shutdownNow(); shelves.shutdownNow(); genreWorker.shutdownNow(); platformRows.clear(); hero.release(); }
 }
