@@ -38,10 +38,12 @@ public class Rows extends RecyclerView {
         public String logo;        // logo da plataforma antes do título
         public boolean ranked;     // Top 10: número grande ao lado do pôster
         public String kicker;      // texto pequeno acima do título
+        public String note;        // texto discreto ao lado do título ("séries da plataforma")
         boolean subtitled, genre;
         public Row(String title, List<Item> items, boolean wide) { this.title = title; this.items = items; this.wide = wide; }
         public Row logo(String l) { logo = l; return this; }
         public Row ranked() { ranked = true; return this; }
+        public Row note(String n) { note = n; return this; }
         Row subtitled() { subtitled = true; return this; }
         Row genre() { genre = true; return this; }
     }
@@ -138,12 +140,12 @@ public class Rows extends RecyclerView {
 
     class Adapter extends RecyclerView.Adapter<Adapter.RowVH> {
         class RowVH extends ViewHolder {
-            final TextView title;
+            final TextView title, note;
             final ImageView logo;
             final TvRecyclerView list;
             final Cards cards = new Cards();
-            RowVH(LinearLayout v, TextView t, ImageView lg, TvRecyclerView l) {
-                super(v); title = t; logo = lg; list = l;
+            RowVH(LinearLayout v, TextView t, TextView n, ImageView lg, TvRecyclerView l) {
+                super(v); title = t; note = n; logo = lg; list = l;
             }
         }
 
@@ -162,7 +164,12 @@ public class Rows extends RecyclerView {
             Ui.margins(lg, 0, 0, Ui.dp(c, 10), 0);
             TextView t = Ui.display(c, "", 17);
             t.setSingleLine(true);
+            head.setGravity(Gravity.BOTTOM);
             head.addView(t);
+            TextView n = Ui.text(c, "", 13, Ui.MUTED, Ui.MEDIUM);
+            n.setSingleLine(true);
+            head.addView(n);
+            Ui.margins(n, Ui.dp(c, 10), 0, 0, Ui.dp(c, 2));
             v.addView(head);
             TvRecyclerView l = new TvRecyclerView(c);
             l.setLayoutManager(new LinearLayoutManager(c, LinearLayoutManager.HORIZONTAL, false));
@@ -171,7 +178,7 @@ public class Rows extends RecyclerView {
             l.setClipChildren(false);
             l.setPadding(Ui.dp(c, 4), Ui.dp(c, 6), Ui.dp(c, 40), Ui.dp(c, 6));
             v.addView(l, Ui.lp(Ui.MATCH, Ui.WRAP));
-            RowVH vh = new RowVH(v, t, lg, l);
+            RowVH vh = new RowVH(v, t, n, lg, l);
             l.setAdapter(vh.cards);
             return vh;
         }
@@ -181,7 +188,10 @@ public class Rows extends RecyclerView {
             Row r = rows.get(position);
             h.title.setText(theme.upper ? r.title.toUpperCase(java.util.Locale.ROOT) : r.title);
             h.title.setTypeface(theme.titleFace);
-            h.title.setTextSize(theme.upper ? 17 : 18);
+            h.title.setTextSize(theme.isDefault() ? 17 : 21);
+            h.note.setVisibility(r.note == null ? View.GONE : View.VISIBLE);
+            h.note.setText(r.note == null ? "" : r.note);
+            h.note.setTextColor(theme.isDefault() ? Ui.MUTED : 0xB3FFFFFF);
             h.title.setTextColor(r.ranked && theme.isDefault() ? Ui.GOLD : theme.title);
             h.logo.setVisibility(r.logo == null ? View.GONE : View.VISIBLE);
             if (r.logo != null) ImageLoader.load(h.logo, r.logo, Ui.dp(h.itemView.getContext(), 100), android.R.color.transparent, true);
@@ -265,7 +275,7 @@ public class Rows extends RecyclerView {
                 card.setClickable(true);
             }
             int cardBg = theme.isDefault() ? Ui.SURFACE2 : 0xFF202026;
-            int ring = theme.isDefault() ? Ui.GOLD : "Netflix".equals(theme.label) ? Ui.TEXT : theme.accent;
+            int ring = theme.isDefault() ? Ui.GOLD : theme.accent;
             card.setBackground(Ui.states(Ui.round(cardBg, r, ring, Ui.dp(c, 3)), null,
                     theme.isDefault() ? Ui.round(cardBg, r, Ui.STROKE, Ui.dp(c, 1)) : Ui.round(cardBg, r)));
             int pad = Ui.dp(c, 3);
@@ -309,6 +319,7 @@ public class Rows extends RecyclerView {
                 float size = has ? (fitPosters ? 1.035f : 1.08f) : 1f;
                 view.animate().scaleX(size).scaleY(size).setDuration(120).start();
                 view.setTranslationZ(has ? 12f : 0f);
+                if (vh.rank instanceof Ui.OutlineText) ((Ui.OutlineText) vh.rank).setStroke(has ? theme.accent : theme.rankStroke);
                 int p = vh.getBindingAdapterPosition();
                 if (!has || p == NO_POSITION || row == null) return;
                 memory.put(rowIndex, p);

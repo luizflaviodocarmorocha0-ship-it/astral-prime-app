@@ -7,7 +7,6 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Pré-carregamento completo logo depois do login (como os players IPTV que abrem tudo na hora):
@@ -17,27 +16,23 @@ import java.util.concurrent.atomic.AtomicInteger
  * (CatalogDisk) e tudo fica pronto em poucos segundos.
  */
 internal object CatalogPreload {
-    fun interface Progress { fun update(percent: Int, stage: String) }
+    /**
+     * Andamento real por parte, cada uma de 0 a 1, na ordem da tela de carregamento:
+     * [canais, filmes, séries, Kids, finalização]. A tela mostra as fases em sequência.
+     */
+    fun interface Progress { fun update(parts: FloatArray) }
 
-    private class Stage(val weight: Int)
-
-    // Pesos aproximados pelo custo real (download + montagem) de cada etapa. Somam 100.
-    private val LIVE_CATS = Stage(4); private val LIVE_ITEMS = Stage(14); private val LIVE_LINEUP = Stage(10)
-    private val MOVIE_CATS = Stage(4); private val MOVIE_ITEMS = Stage(20); private val MOVIE_READY = Stage(9)
-    private val SERIES_CATS = Stage(4); private val SERIES_ITEMS = Stage(15); private val SERIES_READY = Stage(7)
-    private val KIDS = Stage(5); private val COVERS = Stage(8)
+    const val LIVE = 0; const val MOVIE = 1; const val SERIES = 2; const val KIDS = 3; const val FINAL = 4
 
     @JvmStatic
     @Throws(Api.ApiException::class, InterruptedException::class)
     fun run(context: Context, progress: Progress) {
         val app = context.applicationContext
         val started = SystemClock.elapsedRealtime()
-        val done = AtomicInteger(0)
-        val stageLabel = arrayOf("Preparando canais, filmes e séries")
-        fun finish(stage: Stage, label: String) {
-            val percent = done.addAndGet(stage.weight).coerceAtMost(100)
-            synchronized(stageLabel) { stageLabel[0] = label }
-            progress.update(percent, label)
+        val parts = FloatArray(5)
+        fun mark(part: Int, value: Float) {
+            val copy = synchronized(parts) { parts[part] = maxOf(parts[part], value); parts.copyOf() }
+            progress.update(copy)
         }
 
         // Três downloads em paralelo: rede e servidor são o gargalo, não a CPU.
@@ -45,28 +40,28 @@ internal object CatalogPreload {
         try {
             val tasks: List<Future<*>> = listOf(
                 pool.submit<Unit> {
-                    retrying("canais") { Api.categories("live") }; finish(LIVE_CATS, "Categorias de canais prontas")
-                    retrying("canais") { Api.items("live") }; finish(LIVE_ITEMS, "Canais baixados")
-                    retrying("canais") { Channels.load(app) }; finish(LIVE_LINEUP, "Canais organizados")
+                    retrying("canais") { Api.categories("live") }; mark(LIVE, 0.15f)
+                    retrying("canais") { Api.items("live") }; mark(LIVE, 0.6f)
+                    retrying("canais") { Channels.load(app) }; mark(LIVE, 1f)
                 },
                 pool.submit<Unit> {
-                    retrying("filmes") { Api.categories("movie") }; finish(MOVIE_CATS, "Categorias de filmes prontas")
-                    retrying("filmes") { Api.items("movie") }; finish(MOVIE_ITEMS, "Filmes baixados")
-                    retrying("filmes") { prepareVod("movie") }; finish(MOVIE_READY, "Filmes organizados")
+                    retrying("filmes") { Api.categories("movie") }; mark(MOVIE, 0.15f)
+                    retrying("filmes") { Api.items("movie") }; mark(MOVIE, 0.65f)
+                    retrying("filmes") { prepareVod("movie") }; mark(MOVIE, 1f)
                 },
                 pool.submit<Unit> {
-                    retrying("séries") { Api.categories("series") }; finish(SERIES_CATS, "Categorias de séries prontas")
-                    retrying("séries") { Api.items("series") }; finish(SERIES_ITEMS, "Séries baixadas")
-                    retrying("séries") { prepareVod("series") }; finish(SERIES_READY, "Séries organizadas")
+                    retrying("séries") { Api.categories("series") }; mark(SERIES, 0.15f)
+                    retrying("séries") { Api.items("series") }; mark(SERIES, 0.65f)
+                    retrying("séries") { prepareVod("series") }; mark(SERIES, 1f)
                 },
             )
             for (task in tasks) {
                 try { task.get() } catch (e: ExecutionException) { throw (e.cause as? Api.ApiException) ?: Api.ApiException(0, "Não foi possível preparar o catálogo. Tente de novo.") }
             }
             KidsScreen.prepare(app)
-            finish(KIDS, "Astral Kids pronto")
+            mark(KIDS, 1f)
             prefetchCovers(app)
-            finish(COVERS, "Capas prontas")
+            mark(FINAL, 1f)
             android.util.Log.i("AstralPreload", "catálogo pronto em ${SystemClock.elapsedRealtime() - started} ms")
         } finally {
             pool.shutdownNow()
@@ -79,7 +74,11 @@ internal object CatalogPreload {
         Catalog.markPlatforms(section)
         Catalog.top(section, 10)
         Catalog.collections(section)
-        for (platform in Catalog.platformsIn(section)) Catalog.itemsOf(section, platform)
+        Catalog.top(section, 20) // Top 10 da aba Todos (rodízio entre plataformas)
+        for (platform in Catalog.platformsIn(section)) {
+            Catalog.itemsOf(section, platform)
+            Catalog.top(section, platform, 10) // primeira prateleira de cada sala
+        }
         section.searchNames()
     }
 

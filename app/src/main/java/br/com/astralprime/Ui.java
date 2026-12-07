@@ -126,8 +126,10 @@ public final class Ui {
 
     /** Número grande vazado (Top 10): contorno dourado e miolo da cor do fundo. */
     public static final class OutlineText extends TextView {
-        private final int stroke, fill;
+        private int stroke;
+        private final int fill;
         public OutlineText(Context c, int stroke, int fill) { super(c); this.stroke = stroke; this.fill = fill; }
+        public void setStroke(int color) { if (stroke != color) { stroke = color; invalidate(); } }
         @Override protected void onDraw(android.graphics.Canvas canvas) {
             android.graphics.Paint p = getPaint();
             p.setStyle(android.graphics.Paint.Style.STROKE);

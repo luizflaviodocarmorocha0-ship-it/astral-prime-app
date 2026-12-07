@@ -30,6 +30,8 @@ public class BrowseScreen implements Screen {
     private final LinearLayout chips;
     private final HorizontalScrollView chipScroll;
     private final Hero hero;
+    /** Destaque das salas (Filmes e Séries); null no Início. */
+    private final SalaHeader header;
     private final Rows rows;
     private final ProgressBar progress;
     private final TextView status;
@@ -81,11 +83,21 @@ public class BrowseScreen implements Screen {
         rows.setFitPosters(hero != null);
         rows.setPadding(0, Ui.dp(a, 9), 0, Ui.dp(a, 12));
         if (hero == null) {
+            // Sala: destaque em cima (selo, título, botões e capa) e as prateleiras embaixo.
+            header = new SalaHeader(a, "series".equals(mode));
+            header.setVisibility(View.INVISIBLE);
+            root.addView(header, Ui.lp(Ui.MATCH, 0, 0.53f));
+            Ui.margins(header, 0, Ui.dp(a, 8), 0, 0);
+            header.setExits(new SalaHeader.Exits() {
+                @Override public void down() { rows.focusFirst(); }
+                @Override public boolean up() { return focusActiveChip(); }
+            });
             FrameLayout content = new FrameLayout(a);
             content.addView(rows, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
             content.addView(heroBox, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
-            root.addView(content, Ui.lp(Ui.MATCH, 0, 1f));
+            root.addView(content, Ui.lp(Ui.MATCH, 0, 0.47f));
         } else {
+            header = null;
             // Capa ocupa a tela; Top 10 e coletâneas ficam na metade de baixo, sobre o degradê.
             FrameLayout stage = new FrameLayout(a);
             stage.addView(heroBox, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
@@ -98,6 +110,7 @@ public class BrowseScreen implements Screen {
         }
         rows.setListener(new Rows.Listener() {
             @Override public void onFocus(Item it) {
+                if (header != null) header.show(it);
                 if (hero == null) return;
                 hero.show(it, categoryName(it));
                 hero.setBadge(rankBadge.get(it.key()));
@@ -160,6 +173,7 @@ public class BrowseScreen implements Screen {
         c.setOnKeyListener((v, key, event) -> {
             if (event.getAction() != android.view.KeyEvent.ACTION_DOWN) return false;
             if (key != android.view.KeyEvent.KEYCODE_DPAD_DOWN || rows.rowCount() == 0) return false;
+            if (header != null && header.focusPlay()) return true;
             rows.focusFirst();
             return true;
         });
@@ -168,9 +182,14 @@ public class BrowseScreen implements Screen {
 
     private void showPlatform(Catalog.Platform p) {
         platform = p;
-        rows.setPlatformBadges(p != null);
+        rows.setPlatformBadges(false); // salas já mostram a plataforma; Todos não cita a origem
         for (int i = 0; i < chips.getChildCount(); i++) chips.getChildAt(i).setActivated(chips.getChildAt(i).getTag() == p);
         applyTheme(PlatformTheme.of(p == null ? null : p.label));
+        if (header != null) {
+            Sala sala = Sala.of(p == null ? null : p.label, "series".equals(mode));
+            header.setSala(sala);
+            root.setBackground(sala.background());
+        }
         status.setVisibility(View.GONE);
         if (p != null) { showImmersiveAsync(p); return; }
         final int task = ++token;
@@ -187,7 +206,11 @@ public class BrowseScreen implements Screen {
     }
 
     private List<Rows.Row> buildAll(boolean unlocked) {
-        List<Rows.Row> list = genreRows(Catalog.itemsOf(section, null), null, unlocked);
+        List<Rows.Row> list = new ArrayList<>();
+        Sala sala = Sala.of(null, "series".equals(mode));
+        List<Item> today = todayTop();
+        if (today.size() >= 2) list.add(new Rows.Row(sala.rowTitle, today, false).ranked().note(sala.rowNote));
+        list.addAll(genreRows(Catalog.itemsOf(section, null), null, unlocked));
         for (Category category : section.categories) {
             if (!Catalog.isSecondaryCategory(category.name)
                     && !(Catalog.isSubtitled(category.name) && Catalog.platformOf(category.name) == null)) continue;
@@ -196,6 +219,39 @@ public class BrowseScreen implements Screen {
         java.util.Collections.sort(list, (left, right) ->
                 Boolean.compare(Catalog.isSubtitled(left.title), Catalog.isSubtitled(right.title)));
         return list;
+    }
+
+    /**
+     * Top 10 da aba Todos: o melhor de cada plataforma, em rodízio (um de cada), completado pelo
+     * ranking geral. Sem selo de plataforma — a aba Todos não cita a origem.
+     */
+    private List<Item> todayTop() {
+        List<List<Item>> perPlatform = new ArrayList<>();
+        for (Catalog.Platform p : Catalog.platformsIn(section)) perPlatform.add(Catalog.top(section, p, 10));
+        perPlatform.add(Catalog.top(section, 20));
+        List<Item> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int round = 0; round < 20 && out.size() < 10; round++) {
+            boolean any = false;
+            for (List<Item> list : perPlatform) {
+                if (round >= list.size() || out.size() >= 10) continue;
+                any = true;
+                Item it = list.get(round);
+                if (!seen.add(SalaHeader.cleanTitle(it.name))) continue;
+                Item copy = it.copy();
+                copy.rank = out.size() + 1;
+                out.add(copy);
+            }
+            if (!any) break;
+        }
+        return out;
+    }
+
+    private boolean focusActiveChip() {
+        if (chipScroll.getVisibility() != View.VISIBLE) return false;
+        for (int i = 0; i < chips.getChildCount(); i++)
+            if (chips.getChildAt(i).isActivated()) return chips.getChildAt(i).requestFocus();
+        return chips.getChildCount() > 0 && chips.getChildAt(0).requestFocus();
     }
 
     /** Fundo, destaque e cartões no visual da plataforma (ou o padrão Astral Prime). */
@@ -234,6 +290,12 @@ public class BrowseScreen implements Screen {
         rows.setRows(list);
         status.setVisibility(rows.rowCount() == 0 ? View.VISIBLE : View.GONE);
         if (rows.rowCount() == 0) status.setText("Nenhum título disponível nesta seleção.");
+        if (header != null) {
+            Item first = null;
+            for (Rows.Row row : list) if (!row.items.isEmpty()) { first = row.items.get(0); break; }
+            header.show(first);
+            header.setVisibility(header.hasItem() && rows.rowCount() > 0 ? View.VISIBLE : View.INVISIBLE);
+        }
     }
 
     private static List<Item> preview(List<Item> items) {
@@ -245,13 +307,16 @@ public class BrowseScreen implements Screen {
         boolean series = "series".equals(mode);
         List<Item> all = Catalog.itemsOf(section, p);
         List<Rows.Row> list = new ArrayList<>();
-        List<Item> top = Catalog.top(section, p, 10);
+        // Primeira prateleira da sala (referências): Top 10 na Netflix, Estreias Telecine, Destaques Max...
+        Sala sala = Sala.of(p.label, series);
+        List<Item> lead = sala.fresh ? Catalog.recent(all, 10) : Catalog.top(section, p, 10);
+        if (lead.size() < 2) lead = Catalog.top(section, p, 10);
+        if (lead.size() >= 2) {
+            Rows.Row first = new Rows.Row(sala.rowTitle, lead, false).note(sala.rowNote);
+            list.add(sala.ranked ? first.ranked() : first);
+        }
         List<Item> fresh = Catalog.recent(all, 30);
-        Rows.Row topRow = top.size() >= 2 ? new Rows.Row((top.size() == 10 ? "Top 10" : "Em destaque")
-                + " · Seleção Astral", top, false).ranked() : null;
-        Rows.Row newRow = fresh.isEmpty() ? null : new Rows.Row(t.newLabel, fresh, false);
-        if ("Netflix".equals(p.label)) { if (newRow != null) list.add(newRow); if (topRow != null) list.add(topRow); }
-        else { if (topRow != null) list.add(topRow); if (newRow != null) list.add(newRow); }
+        if (!sala.fresh && !fresh.isEmpty()) list.add(new Rows.Row(t.newLabel, fresh, false));
         list.addAll(genreRows(all, p, Store.adultUnlocked()));
         List<Item> sparse = new ArrayList<>();
         for (Category c : section.categories) {
@@ -513,5 +578,5 @@ public class BrowseScreen implements Screen {
         if (loaded && !rows.hasFocus()) showPlatform(platform);
     }
 
-    @Override public void onDestroy() { token++; homeLoader.shutdownNow(); shelves.shutdownNow(); genreWorker.shutdownNow(); platformRows.clear(); if (hero != null) hero.release(); }
+    @Override public void onDestroy() { token++; homeLoader.shutdownNow(); shelves.shutdownNow(); genreWorker.shutdownNow(); platformRows.clear(); if (hero != null) hero.release(); if (header != null) header.release(); }
 }

@@ -34,51 +34,33 @@ public final class PlatformTheme {
     static final PlatformTheme KIDS = new PlatformTheme("Kids", 0xFF4A22A8, 0xFF170A45, 0xFFFFD23F, Ui.TEXT,
             0xFFFFD23F, 0xFF170A45, 13, 1f, false, Typeface.create("casual", Typeface.BOLD), "Top 10", "Novidades");
 
-    private static final Typeface SANS_BOLD = Typeface.create("sans-serif", Typeface.BOLD);
-    private static final Typeface SANS_MED = Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
+    /**
+     * Cores das salas (Sala.kt): fundo, destaque e números do Top 10 em contorno cinza, que
+     * acendem na cor da plataforma no título em foco. Títulos das prateleiras em caixa alta condensada.
+     */
     public static PlatformTheme of(String platform) {
         if (platform == null) return ASTRAL;
         switch (platform) {
-            case "Netflix":
-                return new PlatformTheme(platform, 0xFF381319, 0xFF09070A, 0xFFE50914, 0xFFE5E5E5,
-                        0xFF8C8C8C, 0xFF000000, 4, 1f, false, SANS_BOLD, "Top 10 %s hoje", "Novidades na Netflix");
-            case "HBO Max":
-                return new PlatformTheme(platform, 0xFF2B0E5C, 0xFF07041A, 0xFF9B5CFF, 0xFFFFFFFF,
-                        0xFFB794FF, 0xFF0B0620, 10, 1.22f, false, SANS_BOLD, "Top 10 %s na Max", "Novidades na Max");
-            case "Globoplay":
-                return new PlatformTheme(platform, 0xFF3C1828, 0xFF110914, 0xFFFF3D50, 0xFFFFFFFF,
-                        0xFFFF3D50, 0xFF0B0B0E, 6, 1f, false, SANS_MED, "Top 10 %s no Globoplay", "Novidades no Globoplay");
-            case "Prime Video":
-                return new PlatformTheme(platform, 0xFF1B2530, 0xFF0F171E, 0xFF1A98FF, 0xFFFFFFFF,
-                        0xFF1A98FF, 0xFF0F171E, 8, 1f, false, SANS_BOLD, "Top 10 %s no Brasil", "Novidades no Prime Video");
-            case "Disney+":
-                return new PlatformTheme(platform, 0xFF12334F, 0xFF040714, 0xFF64C6FB, 0xFFF9F9F9,
-                        0xFF6FA8FF, 0xFF040714, 10, 1f, false, SANS_BOLD, "Top 10 %s no Disney+", "Novidades no Disney+");
-            case "Crunchyroll":
-                return new PlatformTheme(platform, 0xFF62311A, 0xFF130D13, 0xFFFF8C48, 0xFFFFEFDC,
-                        0xFFFF8C48, 0xFF100C18, 8, 1f, false, SANS_BOLD, "Top 10 %s na Crunchyroll", "Novidades na Crunchyroll");
-            case "Looke":
-                return new PlatformTheme(platform, 0xFF29275A, 0xFF101025, 0xFFA9A6FF, 0xFFFAF9FF,
-                        0xFFA9A6FF, 0xFF101025, 8, 1f, false, SANS_BOLD, "Top 10 %s no Looke", "Novidades no Looke");
-            case "Telecine":
-                return new PlatformTheme(platform, 0xFF422039, 0xFF130C1A, 0xFFFF8CB5, 0xFFFFF5FA,
-                        0xFFFF8CB5, 0xFF130C1A, 8, 1f, false, SANS_BOLD, "Top 10 %s no Telecine", "Novidades no Telecine");
-            case "Universal+":
-                return new PlatformTheme(platform, 0xFF343244, 0xFF100F18, 0xFFF0DAA1, 0xFFFFFCF4,
-                        0xFFF0DAA1, 0xFF100F18, 8, 1f, false, SANS_BOLD, "Top 10 %s no Universal+", "Novidades no Universal+");
-            case "Apple TV+":
-                return new PlatformTheme(platform, 0xFF1C1C1E, 0xFF000000, 0xFFFFFFFF, 0xFFFFFFFF,
-                        0xFF8E8E93, 0xFF000000, 12, 1f, false, SANS_BOLD, "Top 10 %s no Apple TV+", "Novidades no Apple TV+");
-            case "Paramount+":
-                return new PlatformTheme(platform, 0xFF0A2A6B, 0xFF050B1F, 0xFF0064FF, 0xFFFFFFFF,
-                        0xFF4D8DFF, 0xFF050B1F, 8, 1f, false, SANS_BOLD, "Top 10 %s no Paramount+", "Novidades no Paramount+");
-            case "Star+":
-                return new PlatformTheme(platform, 0xFF2A1238, 0xFF0D0712, 0xFFFF4F8B, 0xFFFFFFFF,
-                        0xFFFF4F8B, 0xFF0D0712, 8, 1f, false, SANS_BOLD, "Top 10 %s no Star+", "Novidades no Star+");
-            default:
-                return ASTRAL;
+            case "Netflix": return sala(platform, 0xFF6E0A12, 0xFF0A0607, 0xFFE50914, 4, 1f, "Novidades na Netflix");
+            case "HBO Max": return sala(platform, 0xFF1B2A86, 0xFF060A1D, 0xFF4D62FF, 10, 1.22f, "Novidades na Max");
+            case "Globoplay": return sala(platform, 0xFF6A2410, 0xFF0E0807, 0xFFFF4A2B, 8, 1f, "Novidades no Globoplay");
+            case "Prime Video": return sala(platform, 0xFF0B4A6B, 0xFF07121B, 0xFF1A98FF, 8, 1f, "Novidades no Prime Video");
+            case "Disney+": return sala(platform, 0xFF16307A, 0xFF060A1C, 0xFF3D7BFF, 10, 1f, "Novidades no Disney+");
+            case "Apple TV+": return sala(platform, 0xFF3A3A42, 0xFF0C0C0E, 0xFFF2F2F2, 12, 1f, "Novidades no Apple TV+");
+            case "Paramount+": return sala(platform, 0xFF0E3A8A, 0xFF050B1F, 0xFF2F7BFF, 8, 1f, "Novidades no Paramount+");
+            case "Looke": return sala(platform, 0xFF0D4D6E, 0xFF071219, 0xFF2FA8FF, 8, 1f, "Novidades no Looke");
+            case "Telecine": return sala(platform, 0xFF5E0E1B, 0xFF0D0608, 0xFFE52A3A, 8, 1f, "Novidades no Telecine");
+            case "Universal+": return sala(platform, 0xFF3A3C4A, 0xFF0D0D12, 0xFFD8DAE6, 8, 1f, "Novidades no Universal+");
+            case "Crunchyroll": return sala(platform, 0xFF6A2E08, 0xFF100A06, 0xFFFF7A1A, 8, 1f, "Novidades na Crunchyroll");
+            case "Star+": return sala(platform, 0xFF5E1634, 0xFF0D0712, 0xFFFF4F8B, 8, 1f, "Novidades no Star+");
+            default: return ASTRAL;
         }
+    }
+
+    private static PlatformTheme sala(String label, int glow, int base, int accent, float radius, float scale, String fresh) {
+        return new PlatformTheme(label, glow, base, accent, 0xFFFFFFFF, 0xFF55535F, base, radius, scale, true,
+                Ui.DISPLAY, "Top 10 %s", fresh);
     }
 
     public boolean isDefault() { return label == null; }
