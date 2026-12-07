@@ -39,6 +39,7 @@ class LoginActivity : ComponentActivity() {
     /** Andamento real por fase: [inicialização, canais, filmes, séries, Kids, finalização]. */
     private val parts = FloatArray(LoadingPhases.COUNT)
     private var animation: Job? = null
+    private var loadStart = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -123,6 +124,8 @@ class LoginActivity : ComponentActivity() {
                 }
             }
             parts.fill(1f)
+            getSharedPreferences("catalog_sizes", MODE_PRIVATE).edit()
+                .putLong(LAST_LOAD_MS, android.os.SystemClock.elapsedRealtime() - loadStart).apply()
             // Termina a contagem até 100% e deixa "Tudo pronto!" visível por um instante.
             while (shown < 100) delay(16)
             delay(750)
@@ -145,8 +148,11 @@ class LoginActivity : ComponentActivity() {
     }
 
     /**
-     * Percentual na tela: corre até onde o andamento real confirma e, enquanto espera a rede,
-     * avança devagar dentro da fase atual — nunca passa dela antes de ela terminar.
+     * Percentual na tela: anda sempre, sem parar e sem saltos. O ritmo vem do tempo que o
+     * carregamento levou da última vez neste aparelho (estimativa de 18 s na primeira): até esse
+     * tempo o número vai a 90%; se demorar mais, segue cada vez mais devagar rumo a 98%. Se o
+     * andamento real estiver à frente, o número acelera um pouco para alcançá-lo; quando tudo
+     * termina, completa até 100% em cerca de 1,5 s.
      */
     private fun startLoading() {
         animation?.cancel()
@@ -154,25 +160,28 @@ class LoginActivity : ComponentActivity() {
         shown = 0
         catalogError = null
         loading = true
+        loadStart = android.os.SystemClock.elapsedRealtime()
+        val expected = getSharedPreferences("catalog_sizes", MODE_PRIVATE)
+            .getLong(LAST_LOAD_MS, 18_000L).coerceIn(4_000L, 90_000L).toFloat()
         animation = lifecycleScope.launch {
-            // Valor contínuo (em décimos) desenhado como inteiro: o número nunca fica parado e
-            // nunca salta. Com andamento real à frente, acelera aos poucos; esperando a rede,
-            // continua subindo devagar (no mínimo 1% a cada 2 s) até 98%, que só passa no fim.
             var value = 0f
-            val tick = 50L
+            var last = android.os.SystemClock.elapsedRealtime()
+            var paused = 0L
             while (isActive && shown < 100) {
-                delay(tick)
-                if (catalogError != null) continue
-                val target = LoadingPhases.target(parts).toFloat()
-                val done = target >= 100f
-                val gap = target - value
-                val perSecond = if (gap > 0f) {
-                    (gap * 0.9f).coerceIn(2.5f, if (done) 30f else 12f)
-                } else {
-                    val ahead = value - target
-                    maxOf(0.5f, 1.6f * (98f - value) / 98f / (1f + ahead / 15f))
-                }
-                value = minOf(if (done) 100f else 98f, value + perSecond * tick / 1000f)
+                delay(40)
+                val now = android.os.SystemClock.elapsedRealtime()
+                val step = (now - last) / 1000f
+                last = now
+                if (catalogError != null) { paused += (step * 1000).toLong(); continue }
+                val real = LoadingPhases.target(parts).toFloat()
+                val done = real >= 100f
+                val f = (now - loadStart - paused) / expected
+                val paced = if (f < 1f) 90f * f else 90f + 8f * (1f - kotlin.math.exp(-(f - 1f) * 1.5f))
+                val goal = if (done) 100f else maxOf(paced, minOf(real, 98f))
+                val gap = goal - value
+                // Velocidade suave: alcança o alvo aos poucos (máx. 18%/s; 40%/s só no fim).
+                val perSecond = if (gap > 0f) (gap * 1.6f).coerceIn(1.2f, if (done) 40f else 18f) else 0.4f
+                value = minOf(if (done) 100f else 98f, value + perSecond * step)
                 val whole = value.toInt()
                 if (whole != shown) shown = whole
             }
@@ -189,6 +198,8 @@ class LoginActivity : ComponentActivity() {
         startActivity(Intent(this@LoginActivity, HomeActivity::class.java).putExtra("open_account", expiredAccount))
         finish()
     }
+
+    private companion object { const val LAST_LOAD_MS = "last_load_ms" }
 
     private sealed interface LoginAction {
         data object Resume : LoginAction

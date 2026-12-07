@@ -89,6 +89,40 @@ public class Rows extends RecyclerView {
     private int focusedRow = -1;
     public void setRowFocus(RowFocus f) { rowFocus = f; }
 
+    /** Para onde vai o "para cima" na primeira prateleira (chips das plataformas, relógio do teste). */
+    public interface TopExit { boolean up(); }
+    private TopExit topExit;
+    private int pendingRow = -1;
+    void setTopExit(TopExit exit) { topExit = exit; }
+
+    /**
+     * Cima/baixo sempre trocam de prateleira, uma por vez. Sem isso o Android procurava o "vizinho
+     * de cima" pela geometria da tela: com uma prateleira por tela a anterior não está desenhada, e
+     * ele escolhia o menu lateral (mais perto na diagonal) em vez dos chips ou da prateleira de cima.
+     */
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        int key = event.getKeyCode();
+        boolean vertical = key == android.view.KeyEvent.KEYCODE_DPAD_UP || key == android.view.KeyEvent.KEYCODE_DPAD_DOWN;
+        if (!vertical || !hasFocus() || focusedRow < 0 || rows.isEmpty()) return super.dispatchKeyEvent(event);
+        if (event.getAction() != android.view.KeyEvent.ACTION_DOWN) return true;
+        int from = pendingRow >= 0 ? pendingRow : focusedRow;
+        int target = from + (key == android.view.KeyEvent.KEYCODE_DPAD_UP ? -1 : 1);
+        if (target < 0) {
+            if (topExit != null && topExit.up()) pendingRow = -1;
+        } else if (target < rows.size()) {
+            pendingRow = target;
+            focusAt(target, memoryOf(target));
+        }
+        return true;
+    }
+
+    /** Volta à prateleira em que se estava (ou à primeira), no último cartão focado nela. */
+    void focusCurrent() {
+        if (rows.isEmpty()) return;
+        int row = Math.max(0, Math.min(focusedRow, rows.size() - 1));
+        focusAt(row, memoryOf(row));
+    }
+
     /**
      * Prateleiras "uma por tela" (ou `count` por tela): cada prateleira ocupa exatamente a altura
      * disponível dividida por `count`, e a próxima começa rente à borda de baixo — nenhum título
@@ -144,6 +178,7 @@ public class Rows extends RecyclerView {
         for (Row r : list) if (r.items != null && !r.items.isEmpty()) rows.add(r);
         memory.clear();
         focusedRow = -1;
+        pendingRow = -1;
         adapter.notifyDataSetChanged();
         scrollToPosition(0);
     }
@@ -190,14 +225,22 @@ public class Rows extends RecyclerView {
         return true;
     }
 
-    /** Foca um cartão específico (linha, posição). */
+    /** Foca um cartão específico (linha, posição); a prateleira encosta no topo da área. */
     void focusAt(int row, int card) {
         if (row < 0 || row >= rows.size()) return;
         memory.put(row, Math.max(0, card));
-        scrollToPosition(row);
+        LayoutManager lm = getLayoutManager();
+        if (lm instanceof LinearLayoutManager) ((LinearLayoutManager) lm).scrollToPositionWithOffset(row, 0);
+        else scrollToPosition(row);
+        focusWhenLaid(row, 3);
+    }
+
+    private void focusWhenLaid(int row, int tries) {
         post(() -> {
             ViewHolder vh = findViewHolderForAdapterPosition(row);
             if (vh instanceof Adapter.RowVH) ((Adapter.RowVH) vh).list.focusPosition(memoryOf(row));
+            else if (tries > 0) focusWhenLaid(row, tries - 1);
+            else pendingRow = -1;
         });
     }
 
@@ -409,6 +452,7 @@ public class Rows extends RecyclerView {
                 int p = vh.getBindingAdapterPosition();
                 if (!has || p == NO_POSITION || row == null) return;
                 memory.put(rowIndex, p);
+                pendingRow = -1;
                 if (focusedRow != rowIndex) {
                     focusedRow = rowIndex;
                     if (rowFocus != null) rowFocus.onRow(rowIndex);

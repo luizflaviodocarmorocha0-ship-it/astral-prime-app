@@ -66,8 +66,9 @@ public class BrowseScreen implements Screen {
         chipScroll.setHorizontalScrollBarEnabled(false);
         chipScroll.setClipToPadding(false);
         chipScroll.addView(chips);
-        // Chips abaixo do relógio do teste grátis (canto de cima), por cima da capa.
-        chipScroll.setPadding(inset, Ui.dp(a, 60), Ui.dp(a, 24), Ui.dp(a, 4));
+        // Chips abaixo do relógio do teste grátis, começando depois do menu: a faixa rola só dentro
+        // dessa área (antes rolava por baixo do logo e o "Todos" ficava atrás do menu).
+        chipScroll.setPadding(Ui.dp(a, 6), Ui.dp(a, 4), Ui.dp(a, 24), Ui.dp(a, 6));
         if (home) chipScroll.setVisibility(View.GONE);
         FrameLayout heroBox = new FrameLayout(a);
         rows = new Rows(a);
@@ -93,7 +94,11 @@ public class BrowseScreen implements Screen {
         overlay.addView(rows, Ui.lp(Ui.MATCH, 0, 1f - shelfTop));
         rows.setPadding(inset, Ui.dp(a, 4), 0, 0);
         stage.addView(overlay, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
-        stage.addView(chipScroll, Ui.flp(Ui.MATCH, Ui.WRAP, Gravity.TOP));
+        FrameLayout.LayoutParams chipsAt = Ui.flp(Ui.MATCH, Ui.WRAP, Gravity.TOP);
+        chipsAt.leftMargin = inset - Ui.dp(a, 6);
+        chipsAt.topMargin = Ui.dp(a, 56);
+        stage.addView(chipScroll, chipsAt);
+        rows.setTopExit(() -> home ? a.focusTrialAction() : focusActiveChip());
         root.addView(stage, Ui.lp(Ui.MATCH, 0, 1f));
         rows.setListener(new Rows.Listener() {
             @Override public void onFocus(Item it) {
@@ -166,7 +171,7 @@ public class BrowseScreen implements Screen {
         c.setOnKeyListener((v, key, event) -> {
             if (event.getAction() != android.view.KeyEvent.ACTION_DOWN) return false;
             if (key != android.view.KeyEvent.KEYCODE_DPAD_DOWN || rows.rowCount() == 0) return false;
-            rows.focusFirst();
+            rows.focusCurrent();
             return true;
         });
         chips.addView(c);
