@@ -116,7 +116,9 @@ final class TitlePreview extends FrameLayout {
             @Override public void onRenderedFirstFrame() {
                 if (request != generation) return;
                 ui.removeCallbacks(timeout);
-                surface.setAlpha(0.82f);
+                // Vídeo opaco, preenchendo a área (resize "zoom"): antes ficava a 82% e a arte
+                // anterior aparecia através dele e nas faixas pretas do trailer.
+                surface.animate().alpha(1f).setDuration(250).start();
                 ui.postDelayed(timeout, 18000);
             }
             @Override public void onPlayerError(PlaybackException error) { ui.post(timeout); }
@@ -131,6 +133,7 @@ final class TitlePreview extends FrameLayout {
         generation++;
         ui.removeCallbacksAndMessages(null);
         work.getQueue().clear();
+        surface.animate().cancel();
         surface.setAlpha(0f);
         surface.setPlayer(null);
         if (player != null) { player.release(); player = null; }

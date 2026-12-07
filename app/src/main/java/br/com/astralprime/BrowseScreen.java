@@ -166,6 +166,7 @@ public class BrowseScreen implements Screen {
     private void addChip(String label, Catalog.Platform p) {
         String logo = p == null ? null : Logos.platform(p.label);
         View c = logo != null ? Ui.logoChip(a, logo, label, true) : Ui.chip(a, label);
+        Ui.toGlass(c); // chips flutuantes de vidro sobre a capa
         c.setOnClickListener(v -> showPlatform(p));
         c.setTag(p);
         c.setOnKeyListener((v, key, event) -> {

@@ -77,6 +77,33 @@ public final class Ui {
         }, new int[]{focused, focused, activated, normal});
     }
 
+    /**
+     * "Vidro" (estilo iOS) sem desfoque real — o desfoque custa caro em TV Box e só existe no
+     * Android 12+. Um degradê branco translúcido com borda clara dá o efeito sobre a capa.
+     */
+    public static GradientDrawable glassPane(float radiusPx, int topAlpha, int bottomAlpha, int strokeColor, int strokePx) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{(topAlpha << 24) | 0xFFFFFF, (bottomAlpha << 24) | 0xFFFFFF});
+        g.setCornerRadius(radiusPx);
+        g.setStroke(strokePx, strokeColor);
+        return g;
+    }
+
+    /** Fundo de vidro com estados: focado (borda dourada), escolhido (vidro mais claro) e normal. */
+    public static StateListDrawable glass(Context c, float radiusPx) {
+        return states(
+                glassPane(radiusPx, 0x66, 0x33, GOLD, dp(c, 2)),
+                glassPane(radiusPx, 0x52, 0x2B, 0x99FFFFFF, dp(c, 1)),
+                glassPane(radiusPx, 0x2B, 0x10, 0x47FFFFFF, dp(c, 1)));
+    }
+
+    /** Aplica o vidro a um chip (texto sempre claro). */
+    public static void toGlass(View chip) {
+        Context c = chip.getContext();
+        chip.setBackground(glass(c, dp(c, 18)));
+        if (chip instanceof TextView) ((TextView) chip).setTextColor(textStates(TEXT, TEXT, TEXT));
+    }
+
     /** Chip de filtro: dourado quando selecionado, contorno dourado quando focado. */
     public static TextView chip(Context c, String label) {
         TextView t = text(c, label, 13, TEXT, BOLD);

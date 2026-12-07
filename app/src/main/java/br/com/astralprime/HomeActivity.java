@@ -107,7 +107,7 @@ public class HomeActivity extends Activity {
             final int idx = i;
             LinearLayout item = Ui.row(this);
             float r = Ui.dp(this, 10);
-            item.setBackground(Ui.states(Ui.round(Ui.GOLD, r, 0xFFFFE5A6, Ui.dp(this, 2)), Ui.round(0xFF211A3D, r, Ui.GOLD, Ui.dp(this, 1)), Ui.round(0x00000000, r)));
+            item.setBackground(Ui.states(Ui.round(Ui.GOLD, r, 0xFFFFE5A6, Ui.dp(this, 2)), Ui.glassPane(r, 0x38, 0x14, Ui.alpha(Ui.GOLD, 0.85f), Ui.dp(this, 1)), Ui.round(0x00000000, r)));
             item.setPadding(Ui.dp(this, 13), 0, Ui.dp(this, 12), 0);
             item.setFocusable(true);
             item.setClickable(true);
