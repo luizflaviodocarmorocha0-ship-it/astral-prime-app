@@ -241,6 +241,7 @@ public class HomeActivity extends Activity {
         if (current >= 0 && screens[current] instanceof AccountScreen) ((AccountScreen) screens[current]).onHide();
         if (current >= 0 && screens[current] instanceof ChannelsScreen) ((ChannelsScreen) screens[current]).onHide();
         current = i;
+        CrashReporter.screen(KEYS[i]);
         if (screens[i] == null) screens[i] = create(i);
         content.removeAllViews();
         content.addView(screens[i].view(), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
