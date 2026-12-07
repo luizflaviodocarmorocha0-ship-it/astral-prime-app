@@ -155,17 +155,26 @@ class LoginActivity : ComponentActivity() {
         catalogError = null
         loading = true
         animation = lifecycleScope.launch {
+            // Valor contínuo (em décimos) desenhado como inteiro: o número nunca fica parado e
+            // nunca salta. Com andamento real à frente, acelera aos poucos; esperando a rede,
+            // continua subindo devagar (no mínimo 1% a cada 2 s) até 98%, que só passa no fim.
+            var value = 0f
+            val tick = 50L
             while (isActive && shown < 100) {
-                val target = LoadingPhases.target(parts)
-                val cap = LoadingPhases.creepCap(parts)
-                when {
-                    // Sobe em passos de 1% num ritmo constante: mesmo quando várias partes terminam
-                    // juntas, cada fase aparece em sequência, sem saltos.
-                    shown < target -> { shown++; delay(38) }
-                    // Esperando a rede: avança cada vez mais devagar dentro da fase em andamento.
-                    catalogError == null && shown < cap -> { shown++; delay(320L + 90L * (shown - target)) }
-                    else -> delay(60)
+                delay(tick)
+                if (catalogError != null) continue
+                val target = LoadingPhases.target(parts).toFloat()
+                val done = target >= 100f
+                val gap = target - value
+                val perSecond = if (gap > 0f) {
+                    (gap * 0.9f).coerceIn(2.5f, if (done) 30f else 12f)
+                } else {
+                    val ahead = value - target
+                    maxOf(0.5f, 1.6f * (98f - value) / 98f / (1f + ahead / 15f))
                 }
+                value = minOf(if (done) 100f else 98f, value + perSecond * tick / 1000f)
+                val whole = value.toInt()
+                if (whole != shown) shown = whole
             }
         }
     }

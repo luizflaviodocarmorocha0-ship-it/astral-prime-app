@@ -34,6 +34,8 @@ public class BrowseScreen implements Screen {
     private final SalaHeader header;
     /** Destaque recolhido enquanto se navega da 2ª prateleira para baixo (2 categorias por tela). */
     private boolean headerCollapsed;
+    private int headerHeight;
+    private static final float ROWS_TOP = 6;
     private Item headerItem;
     private final Rows rows;
     private final ProgressBar progress;
@@ -86,11 +88,11 @@ public class BrowseScreen implements Screen {
         rows.setFitPosters(hero != null);
         rows.setPadding(0, Ui.dp(a, 9), 0, Ui.dp(a, 12));
         if (hero == null) {
-            // Sala: destaque em cima (selo, título, botões e capa) e as prateleiras embaixo.
+            // Sala: o destaque (selo, título, botões e capa) fica POR CIMA da metade de cima das
+            // prateleiras. As prateleiras têm sempre a mesma altura (pôsteres calculados para caber
+            // 2 categorias inteiras); recolher o destaque só muda o recuo do topo, sem recriar nada.
             header = new SalaHeader(a, "series".equals(mode));
             header.setVisibility(View.INVISIBLE);
-            root.addView(header, Ui.lp(Ui.MATCH, 0, 0.53f));
-            Ui.margins(header, 0, Ui.dp(a, 8), 0, 0);
             header.setExits(new SalaHeader.Exits() {
                 @Override public void down() { rows.focusFirst(); }
                 @Override public boolean up() { return focusActiveChip(); }
@@ -98,7 +100,18 @@ public class BrowseScreen implements Screen {
             FrameLayout content = new FrameLayout(a);
             content.addView(rows, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
             content.addView(heroBox, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
-            root.addView(content, Ui.lp(Ui.MATCH, 0, 0.47f));
+            content.addView(header, Ui.flp(Ui.MATCH, 0, Gravity.TOP));
+            root.addView(content, Ui.lp(Ui.MATCH, 0, 1f));
+            rows.setFitRows(2, Ui.dp(a, ROWS_TOP));
+            content.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                int height = b - t;
+                if (height <= 0 || height == ob - ot) return;
+                headerHeight = Math.round(height * 0.5f);
+                android.view.ViewGroup.LayoutParams hp2 = header.getLayoutParams();
+                hp2.height = headerHeight;
+                header.setLayoutParams(hp2);
+                applyRowsTop();
+            });
             rows.setRowFocus(row -> setHeaderCollapsed(row >= 1));
         } else {
             header = null;
@@ -264,6 +277,16 @@ public class BrowseScreen implements Screen {
             header.setVisibility(header.hasItem() || headerItem != null ? View.VISIBLE : View.INVISIBLE);
             if (headerItem != null) header.show(headerItem);
         }
+        applyRowsTop();
+    }
+
+    /** Recuo do topo das prateleiras: abaixo do destaque, ou quase no topo quando recolhido. */
+    private void applyRowsTop() {
+        if (header == null) return;
+        int top = headerCollapsed || headerHeight == 0 ? Ui.dp(a, ROWS_TOP) : headerHeight + Ui.dp(a, 2);
+        if (rows.getPaddingTop() == top) return;
+        rows.setPadding(0, top, 0, Ui.dp(a, 10));
+        rows.alignFocusedRow();
     }
 
     private boolean focusActiveChip() {
@@ -311,6 +334,7 @@ public class BrowseScreen implements Screen {
         if (rows.rowCount() == 0) status.setText("Nenhum título disponível nesta seleção.");
         if (header != null) {
             headerCollapsed = false;
+            applyRowsTop();
             Item first = null;
             for (Rows.Row row : list) if (!row.items.isEmpty()) { first = row.items.get(0); break; }
             header.show(first);

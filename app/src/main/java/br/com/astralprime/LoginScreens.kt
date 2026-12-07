@@ -132,17 +132,6 @@ internal object LoadingPhases {
         return value.toInt().coerceIn(0, 100)
     }
 
-    /** Até onde o número pode "respirar" enquanto espera: 92% da fase em andamento. */
-    fun creepCap(parts: FloatArray): Int {
-        for (i in all.indices) {
-            if (parts[i] < 1f) {
-                val p = all[i]
-                return (p.start + (p.end - p.start) * 0.92f).toInt()
-            }
-        }
-        return 100
-    }
-
     fun phaseOf(percent: Int): Int = all.indexOfFirst { percent < it.end }.let { if (it < 0) all.lastIndex else it }
 
     fun message(percent: Int): String {

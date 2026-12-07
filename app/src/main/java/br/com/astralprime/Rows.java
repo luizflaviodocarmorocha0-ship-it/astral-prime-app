@@ -88,6 +88,42 @@ public class Rows extends RecyclerView {
     private RowFocus rowFocus;
     private int focusedRow = -1;
     public void setRowFocus(RowFocus f) { rowFocus = f; }
+
+    /**
+     * Pôsteres do tamanho certo para caber `count` prateleiras inteiras na altura desta lista
+     * (com o topo em `topPx`). Calculado uma vez pela altura real da tela da TV.
+     */
+    private int fitRows, fitTop, fitCardHeight;
+    void setFitRows(int count, int topPx) { fitRows = count; fitTop = topPx; }
+
+    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (fitRows <= 0 || h <= 0) return;
+        Context c = getContext();
+        // Por prateleira: título (~30) + respiro do título (8) + margem da lista (12) + espaço até a
+        // próxima (14) + folga do zoom de foco (8).
+        int perRow = (h - fitTop - getPaddingBottom()) / fitRows;
+        int card = Math.max(Ui.dp(c, 92), Math.min(Ui.dp(c, 150), perRow - Ui.dp(c, 72)));
+        if (card == fitCardHeight) return;
+        fitCardHeight = card;
+        if (adapter.getItemCount() == 0) return; // ainda sem prateleiras: os cartões já nascem no tamanho novo
+        // Fora da passada de layout: recria os cartões no tamanho novo e devolve o foco.
+        post(() -> {
+            boolean hadFocus = hasFocus();
+            int row = focusedRow, pos = row >= 0 ? memoryOf(row) : 0;
+            setAdapter(null);
+            getRecycledViewPool().clear();
+            setAdapter(adapter);
+            if (hadFocus && row >= 0) focusAt(row, pos);
+        });
+    }
+
+    /** Depois de mudar o recuo do topo, encosta a prateleira em foco no novo topo. */
+    void alignFocusedRow() {
+        if (focusedRow < 0 || !hasFocus()) return;
+        LayoutManager lm = getLayoutManager();
+        if (lm instanceof LinearLayoutManager) ((LinearLayoutManager) lm).scrollToPositionWithOffset(focusedRow, 0);
+    }
     void setCompact(boolean compact) { this.compact = compact; }
     void setFitPosters(boolean fit) { fitPosters = fit; }
     void setPlatformBadges(boolean visible) { platformBadges = visible; }
@@ -290,13 +326,15 @@ public class Rows extends RecyclerView {
             boolean wide = viewType == 1, ranked = viewType == 3;
             float sc = wide ? 1f : compact ? 0.78f : theme.scale;
             int w = Ui.dp(c, (wide ? 176 : 118) * sc), h = Ui.dp(c, (wide ? 100 : 177) * sc);
+            float fit = 1f;
+            if (fitCardHeight > 0 && !wide) { fit = fitCardHeight / (float) h; h = fitCardHeight; w = Math.round(h * 2f / 3f); }
             FrameLayout outer = null;
             TextView rank = null;
             float r = Ui.dp(c, theme.radiusDp);
             if (ranked) {
                 // Top 10: número vazado à esquerda e o pôster por cima da borda dele.
                 outer = new FrameLayout(c);
-                RecyclerView.LayoutParams op = new RecyclerView.LayoutParams(w + Ui.dp(c, compact ? 27 : 62), h);
+                RecyclerView.LayoutParams op = new RecyclerView.LayoutParams(w + Math.round(Ui.dp(c, compact ? 27 : 62) * fit), h);
                 op.rightMargin = Ui.dp(c, 8);
                 outer.setLayoutParams(op);
                 outer.setFocusable(true);
@@ -304,7 +342,7 @@ public class Rows extends RecyclerView {
                 outer.setClipChildren(false);
                 rank = new Ui.OutlineText(c, theme.rankStroke, theme.isDefault() ? Ui.BG : theme.rankFill);
                 rank.setTypeface(Ui.DISPLAY);
-                rank.setTextSize((compact ? 62 : 118) * sc);
+                rank.setTextSize((compact ? 62 : 118) * sc * fit);
                 rank.setIncludeFontPadding(false);
                 rank.setGravity(Gravity.BOTTOM | Gravity.START);
                 rank.setLetterSpacing(-0.08f);
