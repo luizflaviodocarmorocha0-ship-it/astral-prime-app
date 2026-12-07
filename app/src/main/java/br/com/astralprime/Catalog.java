@@ -34,6 +34,7 @@ public final class Catalog {
         private final Map<String, Integer> categoryGenres = new java.util.concurrent.ConcurrentHashMap<>();
         private Map<String, Integer> genresByTitle;
         private List<String> normalizedNames;
+        volatile LinkedHashMap<String, List<Item>> collections;
         Section(String type) { this.type = type; }
 
         public List<Item> items(String categoryId) {
@@ -193,8 +194,8 @@ public final class Catalog {
 
     /** Nome do canal sem marcas de qualidade/codec, para achar a mesma emissora em outra qualidade. */
     public static String family(String name) {
-        String n = Ui.norm(name).replaceAll("\\b(4k|uhd|fhd|full ?hd|hd|sd|h26[45]|hevc|\\d+fps|fps)\\b", " ");
-        return n.replaceAll("[^a-z0-9]+", " ").trim();
+        String n = Rx.all(Ui.norm(name), "\\b(4k|uhd|fhd|full ?hd|hd|sd|h26[45]|hevc|\\d+fps|fps)\\b", " ");
+        return Rx.all(n, "[^a-z0-9]+", " ").trim();
     }
 
     /** Outras qualidades da mesma emissora, da melhor para a pior, menores que a atual primeiro. */
@@ -295,9 +296,7 @@ public final class Catalog {
     }
 
     private static String titleKey(String name) {
-        return Ui.norm(name).replaceAll("\\(.*?\\)|\\[.*?\\]", " ")
-                .replaceAll("\\b(4k|uhd|fhd|hd|sd|dublado|legendado|dual|dub|leg|nacional|(19|20)\\d{2})\\b", " ")
-                .replaceAll("[^a-z0-9]+", " ").trim();
+        return Rx.all(Rx.all(Rx.all(Ui.norm(name), "\\(.*?\\)|\\[.*?\\]", " "), "\\b(4k|uhd|fhd|hd|sd|dublado|legendado|dual|dub|leg|nacional|(19|20)\\d{2})\\b", " "), "[^a-z0-9]+", " ").trim();
     }
 
     /**
@@ -423,31 +422,57 @@ public final class Catalog {
     private static final Pattern SECONDARY_CATEGORY = Pattern.compile(
             "\\b(power rangers|audio ?books?|audio ?livros?|cursos?|novelas? sbt internacional)\\b|\\bsbt internacional\\b");
     private static final Pattern COLLECTION = Pattern.compile("\\b(coletaneas?|colecao|colecoes|franquias?|sagas?)\\b");
+    // Franquias procuradas pelo começo do título quando a origem não tem categoria de coletânea.
     private static final String[] MOVIE_COLLECTIONS = {
             "Harry Potter", "Velozes e Furiosos", "Missão Impossível", "O Senhor dos Anéis",
-            "Star Wars", "John Wick", "Jogos Vorazes"
+            "Star Wars", "John Wick", "Jogos Vorazes", "Jurassic", "Toy Story", "Shrek",
+            "Piratas do Caribe", "Homem-Aranha", "Vingadores", "Transformers", "Rocky", "Matrix",
+            "O Exterminador do Futuro", "Invocação do Mal", "Jogos Mortais", "Madagascar",
+            "Meu Malvado Favorito", "Carros", "A Saga Crepúsculo", "Indiana Jones", "Creed", "Duna"
+    };
+    private static final String[] SERIES_COLLECTIONS = {
+            "CSI", "NCIS", "Chicago", "Law & Order", "Lei e Ordem", "Star Trek", "The Walking Dead",
+            "Dragon Ball", "Naruto", "Pokémon", "Power Rangers", "Grey's Anatomy", "Arquivo X",
+            "American Horror Story", "Gossip Girl", "Os Simpsons", "Bob Esponja"
     };
 
     static boolean isSecondaryCategory(String label) { return SECONDARY_CATEGORY.matcher(Ui.norm(label)).find(); }
 
-    static LinkedHashMap<String, List<Item>> movieCollections(Section section) {
+    /**
+     * Coletâneas da seção (filmes ou séries): primeiro as categorias de coletânea/saga da origem,
+     * depois franquias conhecidas pelo começo do título. Calculado uma vez por seção.
+     */
+    static LinkedHashMap<String, List<Item>> collections(Section section) {
+        LinkedHashMap<String, List<Item>> cached = section.collections;
+        if (cached != null) return cached;
         LinkedHashMap<String, List<Item>> result = new LinkedHashMap<>();
         for (Category category : section.categories) {
             if (!COLLECTION.matcher(Ui.norm(category.name)).find() || isSubtitled(category.name)) continue;
             List<Item> titles = distinctCollection(section.items(category.id));
             if (titles.size() >= 2) result.put(category.name, titles);
-            if (result.size() == 6) return result;
+            if (result.size() == 8) break;
         }
-        for (String franchise : MOVIE_COLLECTIONS) {
-            String prefix = Ui.norm(franchise).replaceAll("[^a-z0-9]+", " ");
-            List<Item> matches = new ArrayList<>();
+        if (result.size() < 8) {
+            String[] franchises = "series".equals(section.type) ? SERIES_COLLECTIONS : MOVIE_COLLECTIONS;
+            String[] prefixes = new String[franchises.length];
+            List<List<Item>> found = new ArrayList<>(franchises.length);
+            for (int i = 0; i < franchises.length; i++) {
+                prefixes[i] = titleKey(franchises[i]);
+                found.add(new ArrayList<>());
+            }
+            // Um título normalizado por item (antes: uma passada inteira no catálogo por franquia).
             for (Item item : itemsOf(section, null)) {
                 String title = normalizedTitle(item);
-                if (title.equals(prefix) || title.startsWith(prefix + " ")) matches.add(item);
+                for (int i = 0; i < prefixes.length; i++)
+                    if (title.equals(prefixes[i]) || title.startsWith(prefixes[i] + " ")) { found.get(i).add(item); break; }
             }
-            if (matches.size() >= 2) result.put(franchise, distinctCollection(matches));
-            if (result.size() == 6) break;
+            for (int i = 0; i < franchises.length && result.size() < 8; i++) {
+                if (found.get(i).size() < 2 || result.containsKey(franchises[i])) continue;
+                List<Item> titles = distinctCollection(found.get(i));
+                if (titles.size() >= 2) result.put(franchises[i], titles);
+            }
         }
+        section.collections = result;
         return result;
     }
 

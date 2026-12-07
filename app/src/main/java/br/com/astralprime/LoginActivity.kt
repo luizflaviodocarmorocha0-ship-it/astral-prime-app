@@ -73,6 +73,9 @@ class LoginActivity : ComponentActivity() {
     private var busy by mutableStateOf(false)
     private var status by mutableStateOf("")
     private var catalogProgress by mutableStateOf<Int?>(null)
+    private var catalogStage by mutableStateOf("Preparando canais, filmes e séries")
+    private var catalogError by mutableStateOf<String?>(null)
+    private var expiredAccount = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -88,7 +91,7 @@ class LoginActivity : ComponentActivity() {
                     LoginScreen(user, password, busy, status, { user = it }, { password = it },
                         onLogin = ::login)
                 } else {
-                    CatalogLoadingScreen(progress)
+                    CatalogLoadingScreen(progress, catalogStage, catalogError, onRetry = ::retryCatalog)
                 }
                 LaunchedEffect(Unit) {
                     withFrameNanos { }
@@ -114,10 +117,11 @@ class LoginActivity : ComponentActivity() {
         if (busy) return
         busy = true
         catalogProgress = null
+        catalogError = null
         status = "Confirmando acesso…"
         lifecycleScope.launch {
             try {
-                var expired = withContext(Dispatchers.IO) {
+                val expired = withContext(Dispatchers.IO) {
                     when (action) {
                         LoginAction.Resume -> Api.resume()
                         is LoginAction.Credentials -> Api.login(action.user, action.password)
@@ -129,23 +133,8 @@ class LoginActivity : ComponentActivity() {
                     expired
                 }
                 password = ""
-                if (!expired) {
-                    catalogProgress = 0
-                    try {
-                        prepareCatalog()
-                    } catch (error: Api.ApiException) {
-                        if (error.code != 403) throw error
-                        expired = withContext(Dispatchers.IO) {
-                            val updated = Api.me(true)
-                            Api.updateTrial(updated)
-                            (updated.optString("status") == "expirado").also {
-                                Api.setCatalogCacheAllowed(!it)
-                            }
-                        }
-                    }
-                }
-                startActivity(Intent(this@LoginActivity, HomeActivity::class.java).putExtra("open_account", expired))
-                finish()
+                expiredAccount = expired
+                if (expired) enterHome() else loadCatalogThenEnter()
             } catch (error: Api.ApiException) {
                 catalogProgress = null
                 status = error.message ?: "Não foi possível confirmar o acesso."
@@ -155,32 +144,64 @@ class LoginActivity : ComponentActivity() {
         }
     }
 
+    private fun retryCatalog() {
+        if (busy) return
+        busy = true
+        lifecycleScope.launch {
+            try { loadCatalogThenEnter() } finally { busy = false }
+        }
+    }
+
+    private suspend fun loadCatalogThenEnter() {
+        catalogError = null
+        catalogProgress = 0
+        catalogStage = "Preparando canais, filmes e séries"
+        try {
+            prepareCatalog()
+            enterHome()
+        } catch (error: Api.ApiException) {
+            when (error.code) {
+                401 -> { catalogProgress = null; status = error.message ?: "Entre novamente para continuar." }
+                403 -> {
+                    expiredAccount = withContext(Dispatchers.IO) {
+                        val updated = Api.me(true)
+                        Api.updateTrial(updated)
+                        (updated.optString("status") == "expirado").also { Api.setCatalogCacheAllowed(!it) }
+                    }
+                    if (expiredAccount) enterHome()
+                    else catalogError = error.message ?: "Não foi possível carregar o catálogo."
+                }
+                else -> catalogError = error.message ?: "Não foi possível carregar o catálogo."
+            }
+        }
+    }
+
+    private fun enterHome() {
+        startActivity(Intent(this@LoginActivity, HomeActivity::class.java).putExtra("open_account", expiredAccount))
+        finish()
+    }
+
+    /** Pré-carrega tudo (CatalogPreload) e só chega a 100% quando canais, filmes, séries e Kids estão prontos. */
     private suspend fun prepareCatalog() = coroutineScope {
         var confirmed = 0
         val animation = launch {
             var shown = 0
             while (shown < 100) {
-                val nextMilestone = when {
-                    confirmed >= 100 -> 101
-                    confirmed >= 60 -> 100
-                    confirmed >= 30 -> 60
-                    else -> 30
-                }
-                if (shown + 1 < nextMilestone) catalogProgress = ++shown
-                if (shown < 100) delay(when {
-                    shown < confirmed -> 18L
-                    nextMilestone - shown <= 4 -> 980L
-                    else -> 220L
-                })
+                // Anda suave até a etapa confirmada e "respira" devagar rumo à próxima, sem passar dela.
+                val target = if (confirmed >= 100) 100 else minOf(99, confirmed + 6)
+                if (shown < target) catalogProgress = ++shown
+                delay(if (shown < confirmed) 12L else 260L)
             }
         }
         try {
-            val ready = runInterruptible(Dispatchers.IO) {
-                CatalogWarmup.prepare(applicationContext) { percent ->
-                    runOnUiThread { confirmed = maxOf(confirmed, minOf(percent, 60)) }
+            runInterruptible(Dispatchers.IO) {
+                CatalogPreload.run(applicationContext) { percent, stage ->
+                    runOnUiThread {
+                        confirmed = maxOf(confirmed, percent)
+                        catalogStage = stage
+                    }
                 }
             }
-            if (!ready) return@coroutineScope
             confirmed = 100
             animation.join()
         } finally {
@@ -199,7 +220,7 @@ private val Panel = Color(0xFF19152D)
 private val Muted = Color(0xFFBAB5D4)
 
 @Composable
-private fun CatalogLoadingScreen(progress: Int) {
+private fun CatalogLoadingScreen(progress: Int, stage: String, error: String?, onRetry: () -> Unit) {
     var dots by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -207,29 +228,40 @@ private fun CatalogLoadingScreen(progress: Int) {
             dots = (dots + 1) % 4
         }
     }
+    val retryFocus = remember { FocusRequester() }
+    LaunchedEffect(error) { if (error != null) retryFocus.requestFocus() }
     Box(Modifier.fillMaxSize().background(Color(0xFF0D0B1A)), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.padding(24.dp).widthIn(max = 460.dp).fillMaxWidth()
+            Modifier.padding(24.dp).widthIn(max = 480.dp).fillMaxWidth()
                 .background(Panel, RoundedCornerShape(18.dp)).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Image(painterResource(R.drawable.ic_brand), "Astral Prime", Modifier.size(54.dp))
-            Text("Carregando catálogo", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text(if (error == null) "Preparando tudo para você" else "O carregamento parou",
+                color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
             Text("$progress%", color = Gold, fontSize = 20.sp)
             Box(Modifier.fillMaxWidth().heightIn(min = 7.dp)
                 .background(Color(0xFF342C51), RoundedCornerShape(6.dp))) {
                 if (progress > 0) Box(Modifier.fillMaxWidth(progress / 100f).heightIn(min = 7.dp)
-                    .background(Gold, RoundedCornerShape(6.dp)))
+                    .background(if (error == null) Gold else Color(0xFFFFA6B6), RoundedCornerShape(6.dp)))
             }
-            val stage = when {
-                progress == 100 -> "Catálogo pronto"
-                progress >= 60 -> "2 de 3 catálogos prontos"
-                progress >= 30 -> "1 de 3 catálogos prontos"
-                else -> "Preparando filmes, séries e canais"
+            if (error == null) {
+                Text((if (progress >= 100) "Tudo pronto" else stage) + if (progress < 100) ".".repeat(dots) else "",
+                    color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Text("Canais, filmes, séries e Kids ficam prontos agora; depois tudo abre na hora.",
+                    color = Muted.copy(alpha = 0.75f), fontSize = 12.sp, textAlign = TextAlign.Center)
+            } else {
+                Text(error, color = Color(0xFFFFA6B6), fontSize = 14.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Button(onClick = onRetry,
+                    colors = ButtonDefaults.colors(containerColor = Gold, contentColor = Color(0xFF211606),
+                        focusedContainerColor = Color(0xFFFFDC82), focusedContentColor = Color(0xFF211606)),
+                    modifier = Modifier.fillMaxWidth().focusRequester(retryFocus)) {
+                    Text("Tentar de novo", textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                }
             }
-            Text(stage + if (progress < 100) ".".repeat(dots) else "",
-                color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center)
         }
     }
 }

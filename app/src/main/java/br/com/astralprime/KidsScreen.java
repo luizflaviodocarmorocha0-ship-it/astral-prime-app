@@ -112,8 +112,31 @@ public class KidsScreen implements Screen {
 
     @Override public void onShow() { if (!loaded && !loading) load(); }
 
+    // Prateleiras montadas no pré-carregamento do login (CatalogPreload), por conta.
+    private static volatile List<Rows.Row> prepared;
+    private static volatile String preparedFor;
+
+    /** Monta canais infantis e prateleiras temáticas fora da tela; chamado no login. */
+    static void prepare(android.content.Context context) throws Api.ApiException {
+        String account = Api.user();
+        List<Rows.Row> list = new ArrayList<>();
+        List<Item> items = new ArrayList<>();
+        for (Channels.Channel channel : Channels.load(context).bucket("infantil"))
+            items.add(Channels.asItem(context, channel));
+        if (!items.isEmpty()) list.add(new Rows.Row("Canais infantis ao vivo", items, true));
+        list.addAll(buildShelves(Catalog.load("movie"), Catalog.load("series")));
+        if (java.util.Objects.equals(account, Api.user())) { prepared = list; preparedFor = account; }
+    }
+
     private void load() {
         if (loading || destroyed) return;
+        List<Rows.Row> ready = prepared;
+        if (ready != null && java.util.Objects.equals(preparedFor, Api.user()) && !ready.isEmpty()) {
+            loaded = true;
+            rows.setRows(new ArrayList<>(ready));
+            loadingCard.setVisibility(View.GONE);
+            return;
+        }
         loading = true;
         showStatus("Carregando Astral Kids…", true, false);
         worker.execute(() -> {

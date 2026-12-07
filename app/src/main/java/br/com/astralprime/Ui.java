@@ -238,7 +238,7 @@ public final class Ui {
 
     public static String norm(String s) {
         if (s == null) return "";
-        return Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT);
+        return Rx.all(Normalizer.normalize(s, Normalizer.Form.NFD), "\\p{M}+", "").toLowerCase(Locale.ROOT);
     }
 
     public static int alpha(int color, float a) {

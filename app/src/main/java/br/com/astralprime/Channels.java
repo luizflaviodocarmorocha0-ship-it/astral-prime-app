@@ -165,20 +165,17 @@ public final class Channels {
     private static final Pattern AFFILIATE = Pattern.compile("^(rbs|nsc|rpc|eptv|inter tv|rede amazonica|anhanguera|(?:tv|tva) anhanguera|(?:tv )?(?:grande rio|sao francisco)|tv (subae|sudoeste|tapajos|anhanguera|morena|centro america|integracao|liberal|bahia|verdes mares|cabo branco|paraiba|sergipe|mirante|rio sul|vanguarda|fronteira|tem|gazeta es|tribuna))\\b");
 
     static String fold(String s) {
-        return Ui.norm(s).replace("&", " e ").replaceAll("[^a-z0-9+]+", " ").trim();
+        return Rx.all(Ui.norm(s).replace("&", " e "), "[^a-z0-9+]+", " ").trim();
     }
 
     static String[] identity(String name) {
         String text = fold(name).replace("anhaguera", "anhanguera");
-        text = text.replaceFirst("^(?:br|brasil) +", "")
-                .replaceFirst("^(?:tv )?record *tv\\b", "record")
-                .replaceFirst("^(?:tv )?globo *tv\\b", "globo");
+        text = Rx.first(Rx.first(Rx.first(text, "^(?:br|brasil) +", ""), "^(?:tv )?record *tv\\b", "record"), "^(?:tv )?globo *tv\\b", "globo");
         Matcher m = IDENTITY.matcher(text);
         String q = "", fam = text;
         if (m.matches()) { fam = m.group(1); q = "4k".equals(m.group(2)) ? "4K" : m.group(2).toUpperCase(Locale.ROOT); if (q.equals("UHD")) q = "4K"; }
-        fam = fam.replaceAll("\\b(h26[45][0-9]*|hevc|\\d+fps|fps|alt|backup|bkp|op[0-9]+|o[0-9])\\b", " ").replaceAll("\\s+", " ").trim();
-        fam = fam.replaceFirst("^tv globo\\b", "globo").replaceFirst("^globo tv\\b", "globo").replaceFirst("^record tv\\b", "record")
-                .replaceFirst("^band tv\\b", "band").replaceFirst("^sbt tv\\b", "sbt");
+        fam = Rx.all(Rx.all(fam, "\\b(h26[45][0-9]*|hevc|\\d+fps|fps|alt|backup|bkp|op[0-9]+|o[0-9])\\b", " "), "\\s+", " ").trim();
+        fam = Rx.first(Rx.first(Rx.first(Rx.first(Rx.first(fam, "^tv globo\\b", "globo"), "^globo tv\\b", "globo"), "^record tv\\b", "record"), "^band tv\\b", "band"), "^sbt tv\\b", "sbt");
         return new String[]{fam, q};
     }
 
@@ -217,16 +214,16 @@ public final class Channels {
         if (has(family, "copinha")) return null;
         if (has(family, "redetv") || has(family, "rede tv")) return "redetv";
         // Atalho do guia para sinais com o nome Gazeta, que podem ter redes distintas.
-        if (family.matches("^(?:tv )?gazeta\\b.*")) return "gazeta";
-        if (family.matches("^(?:tv )?(aratu|jangadeiro|tambau)\\b.*")
-                || (has(family, "sbt") && !family.matches(".*\\b(news|novelas|kids|show)\\b.*"))) return "sbt";
+        if (Rx.m(family, "^(?:tv )?gazeta\\b.*")) return "gazeta";
+        if (Rx.m(family, "^(?:tv )?(aratu|jangadeiro|tambau)\\b.*")
+                || (has(family, "sbt") && !Rx.m(family, ".*\\b(news|novelas|kids|show)\\b.*"))) return "sbt";
         if (!has(family, "news") && (recordAffiliateState(family) != null
                 || has(family, "record") || has(family, "recordtv") || has(family, "tvrecord"))) return "record";
-        if (family.matches("^(?:tv )?(?:cultura|miramar cultura)\\b.*") || family.endsWith(" cultura")) return "cultura";
+        if (Rx.m(family, "^(?:tv )?(?:cultura|miramar cultura)\\b.*") || family.endsWith(" cultura")) return "cultura";
         if (AFFILIATE.matcher(family).find()) return "globo";
-        if (family.matches("^(tv )?globo\\b.*") && !has(family, "news") && !has(family, "now") && !family.contains("globoplay")) return "globo";
-        if (family.matches("^tv brasil\\b.*")) return "tvbrasil";
-        if (family.matches("^band\\b.*") && !family.matches(".*\\b(news|sports?)\\b.*")) return "band";
+        if (Rx.m(family, "^(tv )?globo\\b.*") && !has(family, "news") && !has(family, "now") && !family.contains("globoplay")) return "globo";
+        if (Rx.m(family, "^tv brasil\\b.*")) return "tvbrasil";
+        if (Rx.m(family, "^band\\b.*") && !Rx.m(family, ".*\\b(news|sports?)\\b.*")) return "band";
         return null;
     }
 
@@ -239,7 +236,7 @@ public final class Channels {
 
     /** {uf, cidade} encontrados no nome, ou null (localidade incerta fica "Nacional"). */
     static String[] location(String family) {
-        if (family.matches("^(?:tv )?grande rio\\b.*")) return new String[]{"PE", "Petrolina"};
+        if (Rx.m(family, "^(?:tv )?grande rio\\b.*")) return new String[]{"PE", "Petrolina"};
         String bestUf = null, bestCity = ""; int bestLen = 0;
         for (State s : STATES) {
             for (String[] c : s.cities) for (int i = 1; i < c.length; i++)
@@ -249,10 +246,10 @@ public final class Channels {
         }
         if (bestUf != null) return new String[]{bestUf, bestCity};
         for (State s : STATES) for (String a : s.aliases) if (a.length() <= 3 && has(family, a)) return new String[]{s.uf, ""};
-        if (family.matches("^(?:tv )?gazeta (?:sul|norte|noroeste|vitoria)\\b.*")) return new String[]{"ES", ""};
-        if (family.matches("^(?:tv )?aratu\\b.*") || family.matches("^(?:tv )?sao francisco\\b.*")) return new String[]{"BA", ""};
-        if (family.matches("^(?:tv )?jangadeiro\\b.*")) return new String[]{"CE", ""};
-        if (family.matches("^(?:tv )?(?:tambau|miramar cultura)\\b.*")) return new String[]{"PB", ""};
+        if (Rx.m(family, "^(?:tv )?gazeta (?:sul|norte|noroeste|vitoria)\\b.*")) return new String[]{"ES", ""};
+        if (Rx.m(family, "^(?:tv )?aratu\\b.*") || Rx.m(family, "^(?:tv )?sao francisco\\b.*")) return new String[]{"BA", ""};
+        if (Rx.m(family, "^(?:tv )?jangadeiro\\b.*")) return new String[]{"CE", ""};
+        if (Rx.m(family, "^(?:tv )?(?:tambau|miramar cultura)\\b.*")) return new String[]{"PB", ""};
         String recordState = recordAffiliateState(family);
         return recordState == null ? null : new String[]{recordState, ""};
     }
@@ -269,7 +266,7 @@ public final class Channels {
         Variant(Item item, String quality, String uf, String city, String category) {
             this.item = item; this.quality = quality; this.rank = rank(quality); this.uf = uf; this.city = city;
             this.category = category;
-            this.hevc = fold(item.name).matches(".*\\b(h265|hevc)\\b.*");
+            this.hevc = Rx.m(fold(item.name), ".*\\b(h265|hevc)\\b.*");
         }
     }
 
@@ -348,9 +345,7 @@ public final class Channels {
             if (!eq(variant.uf, uf)) continue;
             String family = identity(variant.item.name)[0];
             if ("b:gazeta".equals(network.key)) {
-                family = family.replaceFirst("^tv ", "")
-                        .replaceFirst(" (?:espirito santo )?es$", "")
-                        .replaceFirst(" espirito santo$", "");
+                family = Rx.first(Rx.first(Rx.first(family, "^tv ", ""), " (?:espirito santo )?es$", ""), " espirito santo$", "");
             }
             Channel affiliate = matches.get(family);
             if (affiliate == null) {
@@ -433,14 +428,21 @@ public final class Channels {
             "^gnt", "^multishow", "^viva", "^bbb", "^big brother", "^a fazenda",
     };
 
+    // Compilados uma vez: antes cada comparação da ordenação recompilava ~40 expressões, o que
+    // travava a aba Canais por dezenas de segundos em TV Box e Fire Stick.
+    private static final Pattern[] PRIORITY_RX = new Pattern[PRIORITY.length];
+    static { for (int i = 0; i < PRIORITY.length; i++) PRIORITY_RX[i] = Pattern.compile(PRIORITY[i]); }
+    private static final Pattern DIGITS = Pattern.compile("\\d+");
+
     private static int priority(String fam) {
-        for (int i = 0; i < PRIORITY.length; i++) if (fam.matches(PRIORITY[i] + ".*")) return i;
+        if (fam == null) return PRIORITY.length;
+        for (int i = 0; i < PRIORITY_RX.length; i++) if (PRIORITY_RX[i].matcher(fam).lookingAt()) return i;
         return PRIORITY.length;
     }
 
     /** Ordenação natural: "ESPN 2" antes de "ESPN 10". */
     private static String natural(String s) {
-        Matcher m = Pattern.compile("\\d+").matcher(s);
+        Matcher m = DIGITS.matcher(s);
         StringBuffer sb = new StringBuffer();
         while (m.find()) m.appendReplacement(sb, String.format(Locale.ROOT, "%06d", Long.parseLong(m.group().length() > 9 ? m.group().substring(0, 9) : m.group())));
         m.appendTail(sb);
@@ -500,11 +502,17 @@ public final class Channels {
         Collections.sort(byBase, (x, y) -> x.base - y.base);
         for (Bucket b : byBase) {
             List<Channel> l = buckets.get(b.id);
+            // Chave de ordenação calculada uma vez por canal (não a cada comparação).
+            Map<String, Integer> rankOf = new HashMap<>(l.size() * 2);
+            Map<String, String> sortName = new HashMap<>(l.size() * 2);
+            for (Channel ch : l) {
+                rankOf.put(ch.key, priority(famOf.get(ch.key)));
+                sortName.put(ch.key, natural(fold(ch.name)));
+            }
             Collections.sort(l, (x, y) -> {
-                String fx = famOf.get(x.key), fy = famOf.get(y.key);
-                int px = priority(fx), py = priority(fy);
+                int px = rankOf.get(x.key), py = rankOf.get(y.key);
                 if (px != py) return px - py;
-                return natural(fold(x.name)).compareTo(natural(fold(y.name)));
+                return sortName.get(x.key).compareTo(sortName.get(y.key));
             });
             int base = Math.max(b.base + 1, next);
             for (int i = 0; i < l.size(); i++) l.get(i).number = base + i;
@@ -524,8 +532,8 @@ public final class Channels {
     static String prettyName(String raw, String family) {
         String logo = Logos.channel(raw);
         if (logo == null) return cleanName(raw);
-        String file = logo.substring(logo.lastIndexOf('/') + 1).replace(".png", "").replace(" Logo", "")
-                .replace("SBT-NEWS", "SBT News").replace("HBO2", "HBO 2").replaceAll("^SporTV(\\d)$", "SporTV $1");
+        String file = Rx.all(logo.substring(logo.lastIndexOf('/') + 1).replace(".png", "").replace(" Logo", "")
+                .replace("SBT-NEWS", "SBT News").replace("HBO2", "HBO 2"), "^SporTV(\\d)$", "SporTV $1");
         String a = fold(file).replace(" ", ""), b = family.replace(" ", "");
         return a.equals(b) ? file : cleanName(raw);
     }
@@ -533,10 +541,9 @@ public final class Channels {
     /** Nome do canal sem selos de qualidade/codec ("SporTV FHD H265" → "SporTV"). */
     static String cleanName(String name) {
         if (name == null) return "";
-        name = name.replaceAll("(?i)\\b(4K|UHD|FHD|HD|SD)[0-9]+\\b", "$1");
-        String n = name.replaceAll("(?i)[\\[(]?\\b(UHD|4K|FHD|FULL ?HD|HD|SD|H\\.?26[45]\\d*|HEVC|\\d+ ?FPS|FPS)\\b[\\])]?", " ")
-                .replaceAll("[²³¹*|]+", " ").replaceAll("\\s+", " ").trim();
-        n = n.replaceAll("[\\s\\-:|]+$", "").trim();
+        name = Rx.all(name, "(?i)\\b(4K|UHD|FHD|HD|SD)[0-9]+\\b", "$1");
+        String n = Rx.all(Rx.all(Rx.all(name, "(?i)[\\[(]?\\b(UHD|4K|FHD|FULL ?HD|HD|SD|H\\.?26[45]\\d*|HEVC|\\d+ ?FPS|FPS)\\b[\\])]?", " "), "[²³¹*|]+", " "), "\\s+", " ").trim();
+        n = Rx.all(n, "[\\s\\-:|]+$", "").trim();
         return n.isEmpty() ? name.trim() : n;
     }
 

@@ -39,8 +39,8 @@ public final class Logos {
     };
 
     private static String upper(String name) {
-        String n = Normalizer.normalize(name == null ? "" : name, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
-        return n.toUpperCase(Locale.ROOT).replace("&", " ").replaceAll("[^A-Z0-9+]+", " ").trim();
+        String n = Rx.all(Normalizer.normalize(name == null ? "" : name, Normalizer.Form.NFD), "\\p{M}+", "");
+        return Rx.all(n.toUpperCase(Locale.ROOT).replace("&", " "), "[^A-Z0-9+]+", " ").trim();
     }
 
     /** Logo embutido do canal ("asset://logos/...") ou null quando não reconhecido. */

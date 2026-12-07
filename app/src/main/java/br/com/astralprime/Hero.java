@@ -38,6 +38,10 @@ public class Hero extends FrameLayout {
     private Runnable pending;
     private String platform;
     private final View fadeX, fadeY;
+    private final LinearLayout col;
+    private final TextView badge;
+    private boolean fullBleed;
+    private int insetLeft;
     private int ambientBase=Ui.BG, ambientEnd=Ui.BG;
 
     public Hero(HomeActivity c, Rows rows) {
@@ -68,7 +72,7 @@ public class Hero extends FrameLayout {
         posterParams.setMargins(0,Ui.dp(c,8),Ui.dp(c,18),Ui.dp(c,8));
         addView(poster,posterParams);
 
-        LinearLayout col = Ui.column(c);
+        col = Ui.column(c);
         col.setGravity(Gravity.BOTTOM);
         col.setPadding(Ui.dp(c,24), 0, Ui.dp(c,12), Ui.dp(c,19));
         kicker = Ui.kicker(c, "");
@@ -90,7 +94,17 @@ public class Hero extends FrameLayout {
         plot.setLineSpacing(Ui.dp(c, 3), 1f);
         col.addView(platLogo, Ui.lp(Ui.WRAP, Ui.dp(c, 24)));
         Ui.margins(platLogo, 0, 0, 0, Ui.dp(c, 8));
-        col.addView(kicker);
+        // Selo "Nº 3 HOJE" (Top 10) ao lado do tipo/categoria.
+        LinearLayout kickerRow = Ui.row(c);
+        kickerRow.setGravity(Gravity.CENTER_VERTICAL);
+        badge = Ui.text(c, "", 11, 0xFF211606, Ui.BOLD);
+        badge.setBackground(Ui.round(Ui.GOLD, Ui.dp(c, 4)));
+        badge.setPadding(Ui.dp(c, 7), Ui.dp(c, 2), Ui.dp(c, 7), Ui.dp(c, 2));
+        badge.setVisibility(GONE);
+        kickerRow.addView(badge, Ui.lp(Ui.WRAP, Ui.WRAP));
+        Ui.margins(badge, 0, 0, Ui.dp(c, 9), 0);
+        kickerRow.addView(kicker, Ui.lp(Ui.WRAP, Ui.WRAP));
+        col.addView(kickerRow, Ui.lp(Ui.MATCH, Ui.WRAP));
         col.addView(title, Ui.lp(Ui.MATCH, Ui.WRAP));
         col.addView(meta, Ui.lp(Ui.MATCH, Ui.WRAP));
         col.addView(plot, Ui.lp(Ui.MATCH, Ui.WRAP));
@@ -120,7 +134,7 @@ public class Hero extends FrameLayout {
                 return false;
             });
         }
-        Ui.margins(kicker, 0, 0, 0, Ui.dp(c, 6));
+        Ui.margins(kickerRow, 0, 0, 0, Ui.dp(c, 6));
         Ui.margins(meta, 0, Ui.dp(c, 8), 0, 0);
         Ui.margins(plot, 0, Ui.dp(c, 10), 0, 0);
         FrameLayout.LayoutParams cp = Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.BOTTOM | Gravity.START);
@@ -129,6 +143,30 @@ public class Hero extends FrameLayout {
     }
 
     public void setPlatform(String p) { platform = p; }
+
+    /**
+     * Capa do Início em tela cheia (referência "cinema"): imagem de ponta a ponta, texto à esquerda
+     * depois do menu, sem botões — as prateleiras sobem por cima da metade de baixo.
+     */
+    public void setFullBleed(int left) {
+        fullBleed = true;
+        insetLeft = left;
+        setClipToOutline(false);
+        actions.setVisibility(GONE);
+        backdrop.setAlpha(0.9f);
+        title.setTextSize(42);
+        if (android.os.Build.VERSION.SDK_INT >= 26)
+            title.setAutoSizeTextTypeUniformWithConfiguration(22, 42, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        plot.setMaxLines(3);
+        plot.setTextSize(15);
+        requestLayout();
+    }
+
+    /** Selo do Top 10 ("Nº 3 HOJE") ou null para esconder. */
+    public void setBadge(String text) {
+        badge.setVisibility(text == null ? GONE : VISIBLE);
+        if (text != null) badge.setText(text);
+    }
 
     private TextView action(Context context, String label, boolean primary, Runnable start) {
         TextView button = Ui.button(context, label, primary);
@@ -164,7 +202,7 @@ public class Hero extends FrameLayout {
         if (it == null) return;
         current = it;
         boolean vod = "movie".equals(it.type) || "series".equals(it.type);
-        actions.setVisibility(vod ? VISIBLE : GONE);
+        actions.setVisibility(vod && !fullBleed ? VISIBLE : GONE);
         if (vod) {
             boolean episode = it.seriesId != null;
             details.setVisibility(episode ? GONE : VISIBLE);
@@ -238,7 +276,7 @@ public class Hero extends FrameLayout {
         if (landscape != null && !landscape.isEmpty() && !landscape.startsWith(ImageLoader.ASSET)) {
             backdrop.setVisibility(VISIBLE);
             poster.setVisibility(GONE);
-            ImageLoader.load(backdrop,landscape,Ui.dp(getContext(),600),0,false,
+            ImageLoader.load(backdrop,landscape,Ui.dp(getContext(),fullBleed?960:600),0,false,
                     bitmap -> { if(selected==current)tintArtwork(bitmap); });
             return;
         }
@@ -252,11 +290,28 @@ public class Hero extends FrameLayout {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
         if (width <= 0 || width == oldWidth) return;
         FrameLayout.LayoutParams artwork = (FrameLayout.LayoutParams) backdrop.getLayoutParams();
-        artwork.width = width * 3 / 4;
+        artwork.width = fullBleed ? width : width * 3 / 4;
         backdrop.setLayoutParams(artwork);
         FrameLayout.LayoutParams video = (FrameLayout.LayoutParams) preview.getLayoutParams();
         video.width = artwork.width;
         preview.setLayoutParams(video);
+        if (fullBleed) {
+            // Texto termina logo acima de onde começam as prateleiras.
+            int shelves = Math.round(height * (1f - BrowseScreen.HOME_SHELF_TOP));
+            col.setPadding(insetLeft, Ui.dp(getContext(), 20), Ui.dp(getContext(), 12), shelves + Ui.dp(getContext(), 16));
+            FrameLayout.LayoutParams text = (FrameLayout.LayoutParams) col.getLayoutParams();
+            text.rightMargin = Math.round(width * 0.40f);
+            col.setLayoutParams(text);
+            FrameLayout.LayoutParams shade = (FrameLayout.LayoutParams) fadeY.getLayoutParams();
+            shade.height = Math.round(height * 0.62f);
+            fadeY.setLayoutParams(shade);
+            FrameLayout.LayoutParams cover = (FrameLayout.LayoutParams) poster.getLayoutParams();
+            cover.height = Math.round(height * (BrowseScreen.HOME_SHELF_TOP - 0.08f));
+            cover.width = cover.height * 2 / 3;
+            cover.gravity = Gravity.TOP | Gravity.END;
+            cover.setMargins(0, Ui.dp(getContext(), 40), Ui.dp(getContext(), 48), 0);
+            poster.setLayoutParams(cover);
+        }
     }
 
     private void tintArtwork(android.graphics.Bitmap bitmap) {

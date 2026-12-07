@@ -49,7 +49,7 @@ public class HomeActivity extends Activity {
             long remaining=expires-System.currentTimeMillis();
             boolean show=expires>0&&remaining>0;
             trialClock.setVisibility(show?View.VISIBLE:View.GONE);
-            int inset=show?Ui.dp(HomeActivity.this,34):0;
+            int inset=show&&!fullBleed()?Ui.dp(HomeActivity.this,34):0;
             if(content.getPaddingTop()!=inset)content.setPadding(0,inset,0,0);
             if(show){
                 long minutes=(remaining+59999)/60000;
@@ -93,7 +93,7 @@ public class HomeActivity extends Activity {
         rail = Ui.column(this);
         rail.setGravity(Gravity.CENTER_HORIZONTAL);
         rail.setPadding(Ui.dp(this, 12), Ui.dp(this, 18), Ui.dp(this, 12), Ui.dp(this, 18));
-        rail.setBackground(Ui.round(0xFF100E23, Ui.dp(this, 12), 0xFF252044, Ui.dp(this, 1)));
+        rail.setBackground(null);
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_brand);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -179,7 +179,44 @@ public class HomeActivity extends Activity {
                 new Thread(() -> { try { Channels.load(this); } catch (Api.ApiException ignored) { } }).start();
             show(0);
             content.post(() -> { if (current == 0) screens[0].focusDefault(); });
+            prewarmSections();
         }
+    }
+
+    /** Início ocupa a tela toda (capa atrás do menu); as outras seções ficam ao lado do menu. */
+    boolean fullBleed() { return current >= 0 && "home".equals(KEYS[current]) && !paymentOnly; }
+
+    int railInset() { return railClosed + Ui.dp(this, 6); }
+
+    private void applyContentInsets() {
+        if (paymentOnly) return;
+        FrameLayout.LayoutParams layout = (FrameLayout.LayoutParams) content.getLayoutParams();
+        int left = fullBleed() ? 0 : railInset();
+        if (layout.leftMargin != left) { layout.leftMargin = left; content.setLayoutParams(layout); }
+        int top = !fullBleed() && trialClock.getVisibility() == View.VISIBLE ? Ui.dp(this, 34) : 0;
+        if (content.getPaddingTop() != top) content.setPadding(0, top, 0, 0);
+    }
+
+    /**
+     * Depois que o Início aparece, monta Filmes, Séries e Kids fora da tela com o catálogo já
+     * pré-carregado: ao clicar no menu, a seção abre pronta. Canais não entra aqui porque pode
+     * retomar o último canal sozinho; o lineup dele já vem pronto do login.
+     */
+    private void prewarmSections() {
+        final String[] keys = {"movie", "series", "kids"};
+        final int[] step = {0};
+        Runnable next = new Runnable() {
+            @Override public void run() {
+                if (isFinishing() || paymentOnly || step[0] >= keys.length) return;
+                String key = keys[step[0]++];
+                for (int i = 0; i < KEYS.length; i++) if (KEYS[i].equals(key) && screens[i] == null) {
+                    screens[i] = create(i);
+                    screens[i].onShow();
+                }
+                content.postDelayed(this, 700);
+            }
+        };
+        content.postDelayed(next, 1500);
     }
 
     void restrictToPlans() {
@@ -221,6 +258,8 @@ public class HomeActivity extends Activity {
         rail.setLayoutParams(p);
 
         rail.setTranslationZ(open ? 20f : 0f);
+        // Fechado: só os ícones sobre a capa. Aberto: painel escuro sem borda para ler os rótulos.
+        rail.setBackground(open ? Ui.round(0xFC0D0B1A, Ui.dp(this, 14)) : null);
     }
 
     private Screen create(int i) {
@@ -246,6 +285,7 @@ public class HomeActivity extends Activity {
         content.removeAllViews();
         content.addView(screens[i].view(), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         for (int k = 0; k < railItems.length; k++) railItems[k].setActivated(k == i);
+        applyContentInsets();
         screens[i].onShow();
     }
 

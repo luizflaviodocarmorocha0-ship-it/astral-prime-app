@@ -21,6 +21,8 @@ import java.util.Map;
 public class BrowseScreen implements Screen {
 
     public static final String HOME = "home";
+    /** Fração da altura em que as prateleiras do Início começam (o resto de cima é a capa). */
+    static final float HOME_SHELF_TOP = 0.53f;
 
     private final HomeActivity a;
     private final String mode; // home | movie | series
@@ -37,11 +39,13 @@ public class BrowseScreen implements Screen {
     private boolean loaded, loading, homeLoading;
     private volatile int token;
     private final List<List<Rows.Row>> homeSections = new ArrayList<>(java.util.Arrays.asList(
-            java.util.Collections.emptyList(), java.util.Collections.emptyList(), java.util.Collections.emptyList()));
+            java.util.Collections.emptyList(), java.util.Collections.emptyList()));
     private final java.util.concurrent.ExecutorService homeLoader = java.util.concurrent.Executors.newFixedThreadPool(2);
     private final java.util.concurrent.ExecutorService shelves=java.util.concurrent.Executors.newSingleThreadExecutor();
     private final java.util.concurrent.ExecutorService genreWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private final Map<String,List<Rows.Row>> platformRows=new java.util.concurrent.ConcurrentHashMap<>();
+    /** "Nº 3 HOJE" dos títulos do Top 10, mostrado na capa do Início. */
+    private final Map<String, String> rankBadge = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Set<String> enrichedPlatforms = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
 
     public BrowseScreen(HomeActivity a, String mode) {
@@ -49,7 +53,8 @@ public class BrowseScreen implements Screen {
         this.mode = mode;
         root = Ui.column(a);
         int pad = Ui.dp(a, 28);
-        root.setPadding(pad, Ui.dp(a, HOME.equals(mode) ? 14 : 22), 0, 0);
+        if (HOME.equals(mode)) root.setPadding(0, 0, 0, 0);
+        else root.setPadding(pad, Ui.dp(a, 22), 0, 0);
 
         chips = Ui.row(a);
         chipScroll = new HorizontalScrollView(a);
@@ -62,9 +67,8 @@ public class BrowseScreen implements Screen {
         rows = new Rows(a);
         hero = HOME.equals(mode) ? new Hero(a, rows) : null;
         if (hero != null) {
-            FrameLayout.LayoutParams artwork = Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP);
-            artwork.rightMargin = Ui.dp(a, 26);
-            heroBox.addView(hero, artwork);
+            hero.setFullBleed(a.railInset() + Ui.dp(a, 22));
+            heroBox.addView(hero, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
         }
         progress = new ProgressBar(a);
         heroBox.addView(progress, Ui.flp(Ui.dp(a, 40), Ui.dp(a, 40), Gravity.CENTER));
@@ -82,11 +86,22 @@ public class BrowseScreen implements Screen {
             content.addView(heroBox, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
             root.addView(content, Ui.lp(Ui.MATCH, 0, 1f));
         } else {
-            root.addView(heroBox, hp);
-            root.addView(rows, Ui.lp(Ui.MATCH, 0, 0.54f));
+            // Capa ocupa a tela; Top 10 e coletâneas ficam na metade de baixo, sobre o degradê.
+            FrameLayout stage = new FrameLayout(a);
+            stage.addView(heroBox, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
+            LinearLayout overlay = Ui.column(a);
+            overlay.addView(new View(a), Ui.lp(Ui.MATCH, 0, HOME_SHELF_TOP));
+            overlay.addView(rows, Ui.lp(Ui.MATCH, 0, 1f - HOME_SHELF_TOP));
+            rows.setPadding(a.railInset() + Ui.dp(a, 22), Ui.dp(a, 4), 0, Ui.dp(a, 12));
+            stage.addView(overlay, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
+            root.addView(stage, Ui.lp(Ui.MATCH, 0, 1f));
         }
         rows.setListener(new Rows.Listener() {
-            @Override public void onFocus(Item it) { if (hero != null) hero.show(it, categoryName(it)); }
+            @Override public void onFocus(Item it) {
+                if (hero == null) return;
+                hero.show(it, categoryName(it));
+                hero.setBadge(rankBadge.get(it.key()));
+            }
             @Override public void onClick(Item it, List<Item> row, int index) { Nav.open(a, it, row, index); }
         });
     }
@@ -356,7 +371,7 @@ public class BrowseScreen implements Screen {
         if (!favs.isEmpty()) personal.add(new Rows.Row("Minha lista", favs, false));
 
         // Cada origem pode preencher a Home assim que ficar pronta.
-        int[] pending = {3};
+        int[] pending = {homeSections.size()};
         Api.ApiException[] failure = {null};
         if (!personal.isEmpty() && rows.rowCount() == 0) publishHome(personal);
         progress.setVisibility(rows.rowCount() == 0 ? View.VISIBLE : View.GONE);
@@ -367,7 +382,7 @@ public class BrowseScreen implements Screen {
                 List<Rows.Row> result = java.util.Collections.emptyList();
                 Api.ApiException problem = null;
                 try {
-                    result = source == 2 ? liveHomeRows() : vodHomeRows(source == 0 ? "movie" : "series");
+                    result = vodHomeRows(source == 0 ? "movie" : "series");
                 } catch (Api.ApiException error) {
                     problem = error;
                 }
@@ -408,6 +423,7 @@ public class BrowseScreen implements Screen {
         if (firstLoad || !rows.hasFocus()) {
             Item featured = list.get(0).items.get(0);
             hero.show(featured, categoryName(featured));
+            hero.setBadge(rankBadge.get(featured.key()));
         }
     }
 
@@ -418,13 +434,12 @@ public class BrowseScreen implements Screen {
         String label = movies ? "Filmes" : "Séries";
         List<Rows.Row> list = new ArrayList<>();
         List<Item> top = Catalog.top(section, 10);
-        if (!top.isEmpty()) list.add(new Rows.Row(movies ? "Top 10 filmes" : "Top 10 séries", top, false).ranked());
-        if (movies)
-            for (Map.Entry<String, List<Item>> collection : Catalog.movieCollections(section).entrySet())
-                list.add(new Rows.Row("Coletâneas de filmes · " + Hero.clean(collection.getKey()), collection.getValue(), false));
-        for (Catalog.Platform platform : Catalog.PLATFORMS) {
-            String logo = Logos.platform(platform.label);
-            if (logo != null) addPlatformRow(list, section, platform, logo, label);
+        for (int i = 0; i < top.size(); i++) rankBadge.put(top.get(i).key(), "Nº " + (i + 1) + " HOJE");
+        if (!top.isEmpty()) list.add(new Rows.Row(movies ? "Top 10 filmes hoje" : "Top 10 séries hoje", top, false).ranked());
+        for (Map.Entry<String, List<Item>> collection : Catalog.collections(section).entrySet()) {
+            Rows.Row row = new Rows.Row(Hero.clean(collection.getKey()), collection.getValue(), false);
+            row.kicker = movies ? "Coletânea de filmes" : "Coletânea de séries";
+            list.add(row);
         }
         return list;
     }
