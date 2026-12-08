@@ -419,16 +419,19 @@ public class BrowseScreen implements Screen {
      * Início: continuar assistindo, Top 10 filmes e séries, canais abertos (com logo e região),
      * favoritos e uma prateleira por plataforma (Netflix, Max, Globoplay...).
      */
+    static final String COLLECTIONS_ROW = "Coletâneas de filmes";
+
     private void buildHome() {
         if (homeLoading) return;
         homeLoading = true;
         final int t = ++token;
         List<Rows.Row> personal = new ArrayList<>();
-        List<Item> cont = continueFor(HOME);
-        if (!cont.isEmpty()) personal.add(new Rows.Row("Continuar assistindo", cont, false));
+        // Ordem do Início: Top 10 → Coletâneas de filmes → Minha lista → Continuar assistindo → demais.
         List<Item> favs = new ArrayList<>(Store.favorites(a, "movie"));
         favs.addAll(Store.favorites(a, "series"));
         if (!favs.isEmpty()) personal.add(new Rows.Row("Minha lista", favs, false));
+        List<Item> cont = continueFor(HOME);
+        if (!cont.isEmpty()) personal.add(new Rows.Row("Continuar assistindo", cont, false));
 
         // Cada origem pode preencher a Home assim que ficar pronta.
         int[] pending = {homeSections.size()};
@@ -474,8 +477,9 @@ public class BrowseScreen implements Screen {
     private void publishHome(List<Rows.Row> personal) {
         List<Rows.Row> list = new ArrayList<>();
         for (List<Rows.Row> section : homeSections) for (Rows.Row row : section) if (row.ranked) list.add(row);
+        for (List<Rows.Row> section : homeSections) for (Rows.Row row : section) if (COLLECTIONS_ROW.equals(row.title)) list.add(row);
         list.addAll(personal);
-        for (List<Rows.Row> section : homeSections) for (Rows.Row row : section) if (!row.ranked) list.add(row);
+        for (List<Rows.Row> section : homeSections) for (Rows.Row row : section) if (!row.ranked && !COLLECTIONS_ROW.equals(row.title)) list.add(row);
         if (list.isEmpty()) return;
         boolean firstLoad = rows.rowCount() == 0;
         progress.setVisibility(View.GONE);
@@ -496,10 +500,9 @@ public class BrowseScreen implements Screen {
         List<Item> top = Catalog.top(section, 10);
         for (int i = 0; i < top.size(); i++) rankBadge.put(top.get(i).key(), "Nº " + (i + 1) + " HOJE");
         if (!top.isEmpty()) list.add(new Rows.Row(movies ? "Top 10 filmes hoje" : "Top 10 séries hoje", top, false).ranked());
-        for (Map.Entry<String, List<Item>> collection : Catalog.collections(section).entrySet()) {
-            Rows.Row row = new Rows.Row(Hero.clean(collection.getKey()), collection.getValue(), false);
-            row.kicker = movies ? "Coletânea de filmes" : "Coletânea de séries";
-            list.add(row);
+        if (movies) {
+            List<Item> collections = Catalog.movieCollectionCards(section);
+            if (!collections.isEmpty()) list.add(new Rows.Row(COLLECTIONS_ROW, collections, false));
         }
         return list;
     }

@@ -57,6 +57,8 @@ public class DetailActivity extends Activity {
     private int seriesGenreMask;
     private String resumeEpisode;
     private boolean playNow;
+    private boolean collection;
+    private List<Item> films = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -73,7 +75,8 @@ public class DetailActivity extends Activity {
             resumeEpisode = i.getStringExtra("resume_episode");
             playNow = i.getBooleanExtra("play_now", false);
         }
-        boolean series = "series".equals(type);
+        collection = "collection".equals(type);
+        boolean series = "series".equals(type) || collection;
         compact = getResources().getConfiguration().screenHeightDp < 480;
 
         FrameLayout root = new FrameLayout(this);
@@ -103,7 +106,7 @@ public class DetailActivity extends Activity {
             Ui.margins(pl, 0, 0, 0, Ui.dp(this, 5));
             ImageLoader.load(pl, platLogo, Ui.dp(this, 150), android.R.color.transparent, true);
         }
-        kicker = Ui.kicker(this, series ? "Série" : "Filme");
+        kicker = Ui.kicker(this, collection ? "Coletânea de filmes" : series ? "Série" : "Filme");
         col.addView(kicker);
         title = Ui.display(this, name, series ? (compact ? 33 : 39) : (compact ? 44 : 54));
         title.setMaxLines(series && compact ? 1 : 2);
@@ -174,6 +177,7 @@ public class DetailActivity extends Activity {
         float d = getResources().getDisplayMetrics().density;
         if (image != null) ImageLoader.load(backdrop, image, (int) (640 * d), 0);
         if (!series) playBtn.requestFocus(); else listBtn.requestFocus();
+        if (collection) { bindCollection(); return; }
         updatePlayLabel();
         load();
     }
@@ -182,6 +186,48 @@ public class DetailActivity extends Activity {
         Item it = new Item();
         it.type = type; it.id = id; it.name = name; it.image = image; it.ext = ext; it.categoryId = categoryId == null ? "" : categoryId;
         return it;
+    }
+
+    // ---------- Coletânea: os filmes da franquia em ordem, na mesma faixa dos episódios ----------
+    private void bindCollection() {
+        progress.setVisibility(View.GONE);
+        listBtn.setVisibility(View.GONE);
+        films = Catalog.collectionFilms(id);
+        if (films.isEmpty()) { error.setText("Esta coletânea não está disponível agora."); error.setVisibility(View.VISIBLE); return; }
+        episodesBySeason = new JSONObject();
+        JSONArray list = new JSONArray();
+        int from = 0, to = 0;
+        try {
+            for (int k = 0; k < films.size(); k++) {
+                Item f = films.get(k);
+                JSONObject info = new JSONObject();
+                info.put("movie_image", f.image == null ? "" : f.image);
+                info.put("plot", f.plot == null ? "" : f.plot);
+                JSONObject e = new JSONObject();
+                e.put("id", f.id); e.put("title", Catalog.displayTitle(f.name)); e.put("episode_num", String.valueOf(k + 1));
+                e.put("container_extension", f.ext == null ? "mp4" : f.ext); e.put("info", info);
+                list.put(e);
+                int y = Catalog.year(f);
+                if (y > 0) { if (from == 0 || y < from) from = y; if (y > to) to = y; }
+            }
+            episodesBySeason.put("1", list);
+        } catch (org.json.JSONException ignore) { }
+        seasonKeys.clear();
+        seasonKeys.add("1");
+        seasons.setVisibility(View.GONE);
+        kicker.setText(("Coletânea · " + films.size() + " filmes").toUpperCase(Locale.ROOT));
+        badges.removeAllViews();
+        if (from > 0) badges.addView(Ui.badge(this, from == to ? String.valueOf(from) : from + " – " + to, false));
+        plot.setText("Todos os filmes de " + name + " em ordem de lançamento.");
+        seriesArea.setVisibility(View.VISIBLE);
+        playBtn.setVisibility(View.VISIBLE);
+        selectSeason(0);
+        updateSeriesPlay();
+        playBtn.requestFocus();
+    }
+
+    private Store.Progress filmProgress(int k) {
+        return k >= 0 && k < films.size() ? Store.progress(this, "movie", films.get(k).id) : null;
     }
 
     private void updateListLabel() { listBtn.setText(Store.isFavorite(this, type, id) ? "✓  Na minha lista" : "+  Minha lista"); }
@@ -353,6 +399,11 @@ public class DetailActivity extends Activity {
         if (event.getAction() == KeyEvent.ACTION_DOWN && currentSeason >= 0
                 && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)) {
             View focus = getCurrentFocus();
+            if (collection) {
+                if (HomeActivity.isInside(focus, episodes) && key == KeyEvent.KEYCODE_DPAD_UP) { playBtn.requestFocus(); return true; }
+                if (key == KeyEvent.KEYCODE_DPAD_DOWN && HomeActivity.isInside(focus, buttons)) { episodes.focusPosition(episodes.lastFocusedPosition()); return true; }
+                return super.dispatchKeyEvent(event);
+            }
             if (HomeActivity.isInside(focus, episodes) && key == KeyEvent.KEYCODE_DPAD_UP) {
                 seasons.focusPosition(currentSeason);
                 return true;
@@ -373,6 +424,18 @@ public class DetailActivity extends Activity {
     /** "Continuar T1:E2" quando há episódio começado; "Próximo" se terminou; senão "Assistir T1:E1". */
     private void updateSeriesPlay() {
         if (episodesBySeason == null || seasonKeys.isEmpty()) return;
+        if (collection) {
+            int pick = 0;
+            boolean resume = false;
+            for (int k = 0; k < films.size(); k++) {
+                Store.Progress pr = filmProgress(k);
+                if (pr != null && pr.pos > 60000 && !pr.finished()) { pick = k; resume = true; break; }
+                if (pr != null && pr.finished()) pick = Math.min(k + 1, films.size() - 1);
+            }
+            playBtn.setText((resume ? "▶  Continuar Filme " : "▶  Assistir Filme ") + (pick + 1));
+            playBtn.setTag(new int[]{0, pick});
+            return;
+        }
         String last = Store.lastEpisode(this, id);
         int[] at = locate(last);
         if (at != null) {
@@ -438,6 +501,20 @@ public class DetailActivity extends Activity {
     }
 
     private void playEpisode(int pos) {
+        if (collection) {
+            List<PlayQueue.Entry> fq = new ArrayList<>();
+            for (Item f : films) {
+                PlayQueue.Entry e = new PlayQueue.Entry("movie", f.id, f.ext == null ? "mp4" : f.ext, Catalog.displayTitle(f.name), null);
+                e.image = f.image; e.plot = f.plot;
+                fq.add(e);
+            }
+            if (pos < 0 || pos >= fq.size()) return;
+            Store.Progress pr = filmProgress(pos);
+            if (pr != null && pr.pos > 60000 && !pr.finished()) fq.get(pos).startPosMs = pr.pos;
+            PlayQueue.set(fq, pos);
+            startActivity(new Intent(this, VideoActivity.class));
+            return;
+        }
         List<PlayQueue.Entry> q = new ArrayList<>();
         int selected = 0;
         int genreMask = seriesGenreMask;
@@ -474,6 +551,18 @@ public class DetailActivity extends Activity {
         }
         PlayQueue.set(q, pos);
         startActivity(new Intent(this, VideoActivity.class));
+    }
+
+    private String yearSuffix(int position) {
+        if (!collection || position >= films.size()) return "";
+        int y = Catalog.year(films.get(position));
+        return y > 0 ? " · " + y : "";
+    }
+
+    private String filmLine(int position) {
+        if (position >= films.size()) return "";
+        String r = Hero.rating(films.get(position).rating);
+        return r == null ? "Toque OK para assistir." : "★ " + r + "  ·  Toque OK para assistir.";
     }
 
     static String epThumb(JSONObject e) {
@@ -613,11 +702,12 @@ public class DetailActivity extends Activity {
             h.name.setText(et.isEmpty() ? "Episódio " + num : et);
             String plotText = epPlot(e);
             h.desc.setText(plotText.isEmpty() ? "Sinopse não informada pela origem." : plotText);
-            Store.Progress pr = Store.progress(DetailActivity.this, "series", e.optString("id"));
+            Store.Progress pr = Store.progress(DetailActivity.this, collection ? "movie" : "series", e.optString("id"));
             String d = pr != null && pr.dur > 0 ? Hero.formatDuration(Math.max(1, pr.dur / 1000)) : epDuration(e);
             h.dur.setText(d == null ? "" : d);
             h.dur.setVisibility(d == null ? View.GONE : View.VISIBLE);
-            String ep = "E" + (num.length() == 1 ? "0" + num : num);
+            String ep = collection ? "FILME " + num + yearSuffix(position) : "E" + (num.length() == 1 ? "0" + num : num);
+            if (collection && plotText.isEmpty()) h.desc.setText(filmLine(position));
             if (pr != null && pr.finished()) { h.state.setText(ep + " · ASSISTIDO"); h.state.setTextColor(Ui.MUTED); }
             else if (pr != null && pr.pos > 30000) { h.state.setText(ep + " · CONTINUAR"); h.state.setTextColor(Ui.GOLD); }
             else { h.state.setText(ep); h.state.setTextColor(Ui.PURPLE); }

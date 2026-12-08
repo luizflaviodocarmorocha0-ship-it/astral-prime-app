@@ -232,7 +232,7 @@ public class Hero extends FrameLayout {
         }
         preview.show(it);
         tintArtwork(null);
-        String kind = "live".equals(it.type) ? "Canal ao vivo" : "series".equals(it.type) ? "Série" : "Filme";
+        String kind = "live".equals(it.type) ? "Canal ao vivo" : "series".equals(it.type) ? "Série" : "collection".equals(it.type) ? "Coletânea de filmes" : "Filme";
         String plat = platform != null ? platform : Catalog.platformOf(categoryName);
         showLogo(plat);
         if (Logos.platform(plat) != null) plat = null;

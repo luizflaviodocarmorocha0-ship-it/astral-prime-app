@@ -25,6 +25,15 @@ public final class Nav {
             a.startActivity(new Intent(a, VideoActivity.class));
             return;
         }
+        if ("collection".equals(it.type)) {
+            Intent i = new Intent(a, DetailActivity.class);
+            i.putExtra("type", "collection");
+            i.putExtra("id", it.id);
+            i.putExtra("name", it.name);
+            i.putExtra("image", it.backdrop != null && !it.backdrop.isEmpty() ? it.backdrop : it.image);
+            a.startActivity(i);
+            return;
+        }
         if (it.resumeMs > 0 && it.seriesId != null) {
             Catalog.Section catalog = Catalog.peek("series");
             Item series = null;

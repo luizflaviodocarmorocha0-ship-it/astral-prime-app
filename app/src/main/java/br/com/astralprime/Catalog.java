@@ -35,6 +35,7 @@ public final class Catalog {
         private Map<String, Integer> genresByTitle;
         private List<String> normalizedNames;
         volatile LinkedHashMap<String, List<Item>> collections;
+        volatile List<Item> collectionCards;
         Section(String type) { this.type = type; }
 
         public List<Item> items(String categoryId) {
@@ -435,6 +436,180 @@ public final class Catalog {
             "Dragon Ball", "Naruto", "Pokémon", "Power Rangers", "Grey's Anatomy", "Arquivo X",
             "American Horror Story", "Gossip Girl", "Os Simpsons", "Bob Esponja"
     };
+
+    // Franquias de filmes, da mais conhecida para a menos conhecida (ordem da fileira "Coletâneas").
+    // Cada linha: nome mostrado | prefixos do título (normalizado) separados por ";".
+    private static final String[] FRANCHISES = {
+            "Harry Potter|harry potter;animais fantasticos", "Velozes e Furiosos|velozes e furiosos;+velozes furiosos;hobbs shaw",
+            "Vingadores|vingadores;os vingadores", "Homem-Aranha|homem aranha;o espetacular homem aranha", "Star Wars|star wars",
+            "O Senhor dos Anéis|o senhor dos aneis", "O Hobbit|o hobbit", "Jurassic Park e World|jurassic park;jurassic world;o mundo perdido jurassic",
+            "Missão Impossível|missao impossivel", "Piratas do Caribe|piratas do caribe", "Toy Story|toy story", "Shrek|shrek",
+            "John Wick|john wick", "Jogos Vorazes|jogos vorazes", "Matrix|matrix", "Transformers|transformers",
+            "Batman|batman;o cavaleiro das trevas", "Homem de Ferro|homem de ferro", "Capitão América|capitao america",
+            "Thor|thor", "Guardiões da Galáxia|guardioes da galaxia", "Pantera Negra|pantera negra", "Doutor Estranho|doutor estranho",
+            "Homem-Formiga|homem formiga", "X-Men|x men", "Deadpool|deadpool", "Wolverine|wolverine;logan",
+            "Venom|venom", "Rocky|rocky", "Creed|creed", "Rambo|rambo", "Duro de Matar|duro de matar",
+            "Máquina Mortífera|maquina mortifera", "O Exterminador do Futuro|o exterminador do futuro", "Alien|alien",
+            "Predador|predador;o predador", "Indiana Jones|indiana jones", "De Volta para o Futuro|de volta para o futuro",
+            "Os Mercenários|os mercenarios", "Busca Implacável|busca implacavel", "Bad Boys|bad boys", "Homens de Preto|mib;homens de preto",
+            "Carga Explosiva|carga explosiva", "007 James Bond|007", "Top Gun|top gun", "Kung Fu Panda|kung fu panda",
+            "Madagascar|madagascar", "Meu Malvado Favorito|meu malvado favorito", "Minions|minions", "A Era do Gelo|a era do gelo",
+            "Carros|carros", "Os Incríveis|os incriveis", "Frozen|frozen", "Como Treinar o Seu Dragão|como treinar o seu dragao",
+            "Hotel Transilvânia|hotel transilvania", "Pets|pets", "Procurando Nemo e Dory|procurando nemo;procurando dory",
+            "Monstros S.A.|monstros s a;universidade monstros", "Divertida Mente|divertida mente", "Detona Ralph|detona ralph;wifi ralph",
+            "Rio|+rio;rio 2", "Uma Noite no Museu|uma noite no museu", "Esqueceram de Mim|esqueceram de mim", "Jumanji|jumanji",
+            "Gente Grande|gente grande", "Todo Mundo em Pânico|todo mundo em panico", "American Pie|american pie",
+            "Se Beber, Não Case!|se beber nao case", "Entrando numa Fria|entrando numa fria", "Invocação do Mal|invocacao do mal",
+            "Annabelle|annabelle", "Jogos Mortais|jogos mortais", "Atividade Paranormal|atividade paranormal",
+            "Premonição|premonicao", "Pânico|+panico;panico 2;panico 3;panico 4;panico 5;panico vi", "Halloween|halloween",
+            "A Hora do Pesadelo|a hora do pesadelo", "Sexta-Feira 13|sexta feira 13", "O Chamado|o chamado",
+            "Sobrenatural|sobrenatural", "Uma Noite de Crime|uma noite de crime", "It: A Coisa|it a coisa;+it capitulo dois",
+            "Resident Evil|resident evil", "Anjos da Noite|anjos da noite", "A Saga Crepúsculo|a saga crepusculo;crepusculo",
+            "Divergente|divergente;a serie divergente", "Maze Runner|maze runner", "Planeta dos Macacos|planeta dos macacos",
+            "Godzilla e Kong|godzilla;kong", "Mad Max|mad max", "Duna|duna", "Avatar|avatar", "Kill Bill|kill bill",
+            "O Poderoso Chefão|o poderoso chefao", "Sherlock Holmes|sherlock holmes", "Truque de Mestre|truque de mestre",
+            "Onze Homens e um Segredo|onze homens;doze homens;treze homens;oito mulheres", "Karatê Kid|karate kid",
+            "Need for Speed e Corrida|+a corrida mortal", "Tropa de Elite|tropa de elite", "Minha Mãe é uma Peça|minha mae e uma peca",
+            "De Pernas pro Ar|de pernas pro ar", "Os Smurfs|os smurfs", "Alvin e os Esquilos|alvin e os esquilos",
+            "Scooby-Doo|scooby doo", "Barbie|barbie", "Sonic|sonic", "Os Croods|os croods", "Shazam|shazam", "Aquaman|aquaman",
+            "Mulher-Maravilha|mulher maravilha", "Esquadrão Suicida|esquadrao suicida", "Liga da Justiça|liga da justica",
+            "Superman|superman;o homem de aco", "Quarteto Fantástico|quarteto fantastico", "Hellboy|hellboy",
+            "Blade|+blade;blade o cacador de vampiros;blade trinity", "Motoqueiro Fantasma|motoqueiro fantasma", "Kingsman|kingsman", "Equalizer|o protetor",
+            "Invasão|invasao a casa branca;invasao a londres;invasao ao servico secreto", "Rua do Medo|rua do medo",
+            "A Freira|a freira", "Bird Box|bird box", "Um Lugar Silencioso|um lugar silencioso", "Os Pinguins|os pinguins de madagascar"
+    };
+    private static final Pattern NUMBER_TAIL = Pattern.compile("\\d{1,2}( .*)?");
+    private static final Pattern SEQUEL = Pattern.compile("^(.*?\\S)\\s+(?:parte\\s+)?(\\d{1,2}|ii|iii|iv|v|vi|vii|viii)(?:\\s.*)?$");
+
+    /**
+     * Fileira "Coletâneas de filmes" do Início: uma capa por franquia (type "collection"), da mais
+     * conhecida para a menos; dentro, os filmes em ordem de lançamento. Calculado uma vez por seção.
+     */
+    static List<Item> movieCollectionCards(Section section) {
+        List<Item> cached = section.collectionCards;
+        if (cached != null) return cached;
+        List<Item> all = itemsOf(section, null);
+        String[] names = new String[FRANCHISES.length];
+        List<List<Item>> found = new ArrayList<>();
+        // Índice pela primeira palavra: cada título só é comparado com as franquias que começam igual.
+        Map<String, List<Object[]>> byWord = new HashMap<>();
+        for (int i = 0; i < FRANCHISES.length; i++) {
+            String[] parts = FRANCHISES[i].split("\\|");
+            names[i] = parts[0];
+            found.add(new ArrayList<>());
+            for (String raw : parts[1].split(";")) {
+                boolean exact = raw.startsWith("+");
+                String p = exact ? raw.substring(1) : raw;
+                int sp = p.indexOf(' ');
+                String w = sp < 0 ? p : p.substring(0, sp);
+                List<Object[]> l = byWord.get(w);
+                if (l == null) { l = new ArrayList<>(); byWord.put(w, l); }
+                l.add(new Object[]{i, p, exact});
+            }
+        }
+        // Prefixo "+x": só o título exato ou seguido de número (evita "rio" pegar "rio bravo").
+        Map<String, List<Item>> sequels = new LinkedHashMap<>();
+        for (Item item : all) {
+            if ((metadataMask(item) & (1 << EROTIC)) != 0) continue;
+            String title = normalizedTitle(item);
+            if (title.isEmpty()) continue;
+            int space = title.indexOf(' ');
+            List<Object[]> cands = byWord.get(space < 0 ? title : title.substring(0, space));
+            int best = -1;
+            if (cands != null) for (Object[] c : cands) {
+                String p = (String) c[1];
+                boolean exact = (Boolean) c[2];
+                int idx = (Integer) c[0];
+                boolean hit = title.equals(p) || (title.startsWith(p + " ") && (!exact || NUMBER_TAIL.matcher(title.substring(p.length() + 1)).matches()));
+                if (hit && (best < 0 || idx < best)) best = idx;
+            }
+            if (best >= 0) { found.get(best).add(item); continue; }
+            Matcher m = SEQUEL.matcher(title);
+            String base = m.matches() ? m.group(1) : title;
+            List<Item> group = sequels.get(base);
+            if (group == null) { group = new ArrayList<>(); sequels.put(base, group); }
+            group.add(item);
+        }
+        List<Item> cards = new ArrayList<>();
+        Map<String, List<Item>> registry = new LinkedHashMap<>();
+        for (int i = 0; i < names.length; i++) addCollection(cards, registry, names[i], found.get(i));
+        // Depois das conhecidas: outras sequências do catálogo ("Título 2", "Título III"), maiores primeiro.
+        List<Map.Entry<String, List<Item>>> auto = new ArrayList<>();
+        for (Map.Entry<String, List<Item>> e : sequels.entrySet()) {
+            // Só sequências de verdade: existe a parte 2 e o grupo é pequeno ("Apollo 13" e "Apollo 18" não entram).
+            if (e.getKey().length() < 4 || e.getValue().size() < 2 || e.getValue().size() > 12) continue;
+            boolean numbered = false;
+            for (Item it : e.getValue()) if (sequelNumber(it) == 2 && SEQUEL.matcher(normalizedTitle(it)).matches()) { numbered = true; break; }
+            if (numbered) auto.add(e);
+        }
+        java.util.Collections.sort(auto, (a, b) -> Integer.compare(b.getValue().size(), a.getValue().size()));
+        for (Map.Entry<String, List<Item>> e : auto) {
+            if (cards.size() >= 60) break;
+            // Nome: o título do primeiro filme (sem número de sequência), como aparece no catálogo.
+            Item first = e.getValue().get(0);
+            for (Item it : e.getValue()) if (normalizedTitle(it).equals(e.getKey())) { first = it; break; }
+            String label = displayTitle(first.name == null ? e.getKey() : first.name)
+                    .replaceAll("(?i)\\s*[-:–]?\\s*(?:parte\\s+)?\\b(\\d{1,2}|ii|iii|iv|v|vi|vii|viii)\\b.*$", "")
+                    .replaceAll("\\s*\\((19|20)\\d{2}\\)", "").replaceAll("[\\s:–-]+$", "").trim();
+            if (label.length() < 3) continue;
+            addCollection(cards, registry, label, e.getValue());
+        }
+        synchronized (COLLECTION_FILMS) { COLLECTION_FILMS.putAll(registry); }
+        section.collectionCards = cards;
+        return cards;
+    }
+
+    private static final Map<String, List<Item>> COLLECTION_FILMS = new HashMap<>();
+
+    /** Nome do filme para mostrar: sem selos entre colchetes nem o ano entre parênteses no fim. */
+    static String displayTitle(String name) {
+        if (name == null) return "";
+        String t = name.replaceAll("\\s*\\[[^\\]]*\\]", "").replaceAll("\\s*\\((19|20)\\d{2}\\)\\s*$", "").trim();
+        return t.isEmpty() ? name.trim() : t;
+    }
+
+    /** Filmes de uma coletânea já montada (ordem de lançamento). */
+    static List<Item> collectionFilms(String name) {
+        synchronized (COLLECTION_FILMS) { List<Item> l = COLLECTION_FILMS.get(name); return l == null ? new ArrayList<>() : l; }
+    }
+
+    private static void addCollection(List<Item> cards, Map<String, List<Item>> registry, String name, List<Item> candidates) {
+        if (candidates.size() < 2 || registry.containsKey(name)) return;
+        List<Item> films = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Item item : candidates) if (seen.add(normalizedTitle(item))) films.add(item);
+        if (films.size() < 2) return;
+        java.util.Collections.sort(films, (a, b) -> {
+            int ya = year(a), yb = year(b);
+            if (ya != 0 && yb != 0 && ya != yb) return Integer.compare(ya, yb);
+            int sa = sequelNumber(a), sb = sequelNumber(b);
+            if (sa != sb) return Integer.compare(sa, sb);
+            return normalizedTitle(a).compareTo(normalizedTitle(b));
+        });
+        registry.put(name, films);
+        Item card = new Item();
+        card.type = "collection";
+        card.id = name;
+        card.name = name;
+        card.image = films.get(0).image;
+        card.backdrop = films.get(0).backdrop;
+        int from = 0, to = 0;
+        for (Item f : films) { int y = year(f); if (y == 0) continue; if (from == 0 || y < from) from = y; if (y > to) to = y; }
+        card.subtitle = films.size() + " filmes" + (from > 0 ? " · " + (from == to ? String.valueOf(from) : from + "–" + to) : "");
+        card.plot = "Todos os filmes de " + name + " em ordem de lançamento.";
+        cards.add(card);
+    }
+
+    private static int sequelNumber(Item item) {
+        Matcher m = SEQUEL.matcher(normalizedTitle(item));
+        if (!m.matches()) return 1;
+        String n = m.group(2);
+        switch (n) {
+            case "ii": return 2; case "iii": return 3; case "iv": return 4; case "v": return 5;
+            case "vi": return 6; case "vii": return 7; case "viii": return 8;
+            default: try { return Integer.parseInt(n); } catch (NumberFormatException e) { return 1; }
+        }
+    }
 
     static boolean isSecondaryCategory(String label) { return SECONDARY_CATEGORY.matcher(Ui.norm(label)).find(); }
 
