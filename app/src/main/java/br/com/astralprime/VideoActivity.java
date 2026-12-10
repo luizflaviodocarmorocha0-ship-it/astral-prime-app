@@ -73,8 +73,6 @@ public class VideoActivity extends Activity {
         }
     };
     private NumberZap zapPad;
-    private TuneScreen tune;
-    private int tuneToken = -1;
     private int swallowUp = -1;
 
     private List<PlayQueue.Entry> queue;
@@ -137,9 +135,13 @@ public class VideoActivity extends Activity {
         DefaultExtractorsFactory ext = new DefaultExtractorsFactory()
                 .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
                         | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS);
-        // Buffer menor para começar rápido (zapping de canais) sem travar em TV Box modesta.
+        // Começa a tocar com 1 s guardado (abre na hora) e segue baixando em segundo plano até 2 min à
+        // frente (50 s em TV Box modesta), com teto de memória para não pesar no aparelho.
+        boolean economy = DevicePerformance.isEconomy(this);
         DefaultLoadControl load = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(15000, DevicePerformance.isEconomy(this) ? 25000 : 40000, 1500, 3000)
+                .setBufferDurationsMs(20000, economy ? 50000 : 120000, 1000, 2500)
+                .setTargetBufferBytes(economy ? 32 * 1024 * 1024 : 80 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(false)
                 .build();
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(this).setEnableDecoderFallback(true);
         player = new ExoPlayer.Builder(this, renderers)
@@ -156,11 +158,7 @@ public class VideoActivity extends Activity {
                 retries = 0;
                 liveWindowRecovered = false;
             }
-            @Override public void onTracksChanged(@NonNull androidx.media3.common.Tracks tracks) {
-                if (tune.isOpen() && !tracks.isEmpty()) tune.stage(2, 0);
-            }
             @Override public void onPlaybackStateChanged(int state) {
-                if (state == Player.STATE_READY && tune.isOpen() && tuneToken != token) prebuffer();
                 if (state == Player.STATE_READY) {
                     errorBox.setVisibility(View.GONE);
                     awaitingMedia = false;
@@ -181,8 +179,6 @@ public class VideoActivity extends Activity {
         vod = new VodControls(this, player);
         FrameLayout root = (FrameLayout) view.getParent();
         root.addView(vod, root.indexOfChild(errorBox), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
-        tune = new TuneScreen(this);
-        root.addView(tune, root.indexOfChild(errorBox), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         view.setKeepScreenOn(true);
 
         playIndex(idx);
@@ -230,12 +226,7 @@ public class VideoActivity extends Activity {
         }
         if (live) Channels.prefs(this).touch(e);
         errorBox.setVisibility(View.GONE);
-        // Tela de carregamento no lugar da barra/infos: elas aparecem quando a imagem for liberada.
-        infoBox.setVisibility(View.GONE);
-        overlay.setVisibility(View.GONE);
-        tune.open(e, live);
-        tuneToken = -1;
-        view.setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER);
+        showInfo(e);
         player.stop();
         routes.clear();
         final int t = ++token;
@@ -254,7 +245,6 @@ public class VideoActivity extends Activity {
                     }
                     format = p.format;
                     routeIdx = 0;
-                    tune.stage(1, 0);
                     startRoute(e.startPosMs);
                     e.startPosMs = 0;
                 });
@@ -290,30 +280,7 @@ public class VideoActivity extends Activity {
         if (startPos > 0 && !live) player.setMediaItem(b.build(), startPos);
         else player.setMediaItem(b.build());
         player.prepare();
-        // Com a tela de carregamento aberta o vídeo prepara pausado e enche o buffer antes de tocar.
-        player.setPlayWhenReady(!tune.isOpen());
-    }
-
-    /** Segura a imagem até ter alguns segundos guardados (2,5 s ao vivo, 8 s filme/série), com teto de espera. */
-    private void prebuffer() {
-        final int t = token;
-        tuneToken = t;
-        final long need = live ? 2500 : 8000, max = live ? 2500 : 6000, t0 = android.os.SystemClock.uptimeMillis();
-        tune.stage(3, 0);
-        ui.post(new Runnable() {
-            @Override public void run() {
-                if (t != token || player == null || isFinishing() || !tune.isOpen()) return;
-                long ahead = player.getTotalBufferedDuration(), el = android.os.SystemClock.uptimeMillis() - t0;
-                tune.stage(3, Math.max(ahead / (float) need, el / (float) max * 0.9f));
-                if (ahead < need && el < max) { ui.postDelayed(this, 150); return; }
-                tune.done(() -> {
-                    if (t != token || player == null || isFinishing()) return;
-                    view.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS);
-                    player.setPlayWhenReady(true);
-                    showInfo(queue.get(idx));
-                });
-            }
-        });
+        player.setPlayWhenReady(true);
     }
 
     private void handleError(PlaybackException err) {
@@ -375,8 +342,6 @@ public class VideoActivity extends Activity {
 
     private void showError(String msg) {
         closeVod();
-        tune.close();
-        view.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS);
         errorText.setText(msg);
         errorBox.setVisibility(View.VISIBLE);
     }
@@ -458,9 +423,6 @@ public class VideoActivity extends Activity {
                 zapPad.cancel();
             }
         }
-        if (ev.getAction() == KeyEvent.ACTION_DOWN && tune.isOpen() && kc != KeyEvent.KEYCODE_BACK
-                && !(live && (kc == KeyEvent.KEYCODE_DPAD_UP || kc == KeyEvent.KEYCODE_DPAD_DOWN
-                || kc == KeyEvent.KEYCODE_CHANNEL_UP || kc == KeyEvent.KEYCODE_CHANNEL_DOWN))) return true;
         if (ev.getAction() == KeyEvent.ACTION_DOWN) {
             int k = ev.getKeyCode();
             boolean ok = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER;

@@ -19,7 +19,6 @@ public final class PlayQueue {
         public boolean adult;
         public String channelKey; // canal agrupado: permite trocar de versão se esta falhar
         public String quality;
-        public String platform, meta, backdrop, poster; // tela de carregamento: plataforma, ano/duração/nota, fundo e pôster
         public Entry(String type, String id, String ext, String title, String subtitle) {
             this.type = type; this.id = id; this.ext = ext; this.title = title; this.subtitle = subtitle;
         }

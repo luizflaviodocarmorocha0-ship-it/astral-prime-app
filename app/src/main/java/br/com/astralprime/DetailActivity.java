@@ -182,8 +182,6 @@ public class DetailActivity extends Activity {
         load();
     }
 
-    private String tuneMeta, tuneBackdrop;
-
     private Item asItem() {
         Item it = new Item();
         it.type = type; it.id = id; it.name = name; it.image = image; it.ext = ext; it.categoryId = categoryId == null ? "" : categoryId;
@@ -299,12 +297,6 @@ public class DetailActivity extends Activity {
         cast.setVisibility(actors.isEmpty() || (compact && "series".equals(type)) ? View.GONE : View.VISIBLE);
         String bd = Hero.backdropOf(info);
         if (bd == null) bd = Hero.s(info, "movie_image", "cover");
-        tuneBackdrop = bd;
-        StringBuilder tm = new StringBuilder();
-        if (year.length() >= 4) tm.append(year.substring(0, 4));
-        if (dur != null && "movie".equals(type)) tm.append(tm.length() > 0 ? "  ·  " : "").append(dur);
-        if (r != null) tm.append(tm.length() > 0 ? "  ·  " : "").append("★ ").append(r);
-        tuneMeta = tm.toString();
         float d = getResources().getDisplayMetrics().density;
         if (!bd.isEmpty()) ImageLoader.load(backdrop, bd, (int) (640 * d), 0);
         if (image == null || image.isEmpty()) image = Hero.s(info, "movie_image", "cover");
@@ -335,7 +327,6 @@ public class DetailActivity extends Activity {
         PlayQueue.Entry e = new PlayQueue.Entry("movie", id, ext == null ? "mp4" : ext, name, null);
         e.plot = plot.getText().toString();
         e.image = image;
-        e.platform = Catalog.platformOfItem(asItem()); e.meta = tuneMeta; e.backdrop = tuneBackdrop;
         Store.Progress pr = Store.progress(this, "movie", id);
         if (pr != null && pr.pos > 60000 && !pr.finished()) e.startPosMs = pr.pos;
         q.add(e);
@@ -514,7 +505,7 @@ public class DetailActivity extends Activity {
             List<PlayQueue.Entry> fq = new ArrayList<>();
             for (Item f : films) {
                 PlayQueue.Entry e = new PlayQueue.Entry("movie", f.id, f.ext == null ? "mp4" : f.ext, Catalog.displayTitle(f.name), null);
-                e.image = f.image; e.plot = f.plot; e.platform = Catalog.platformOfItem(f);
+                e.image = f.image; e.plot = f.plot;
                 fq.add(e);
             }
             if (pos < 0 || pos >= fq.size()) return;
@@ -527,7 +518,6 @@ public class DetailActivity extends Activity {
         List<PlayQueue.Entry> q = new ArrayList<>();
         int selected = 0;
         int genreMask = seriesGenreMask;
-        String platform = Catalog.platformOfItem(asItem());
         for (int s = 0; s < seasonKeys.size(); s++) {
             String season = seasonKeys.get(s);
             JSONArray episodes = episodesBySeason.optJSONArray(season);
@@ -548,7 +538,6 @@ public class DetailActivity extends Activity {
                 entry.season = season;
                 entry.plot = epPlot(e);
                 entry.genreMask = genreMask;
-                entry.platform = platform; entry.backdrop = tuneBackdrop; entry.poster = seriesCover == null || seriesCover.isEmpty() ? image : seriesCover;
                 String still = epThumb(e);
                 if (still != null) entry.image = still;
                 q.add(entry);
