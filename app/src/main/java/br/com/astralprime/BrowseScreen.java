@@ -426,12 +426,12 @@ public class BrowseScreen implements Screen {
         homeLoading = true;
         final int t = ++token;
         List<Rows.Row> personal = new ArrayList<>();
-        // Ordem do Início: Top 10 → Coletâneas de filmes → Minha lista → Continuar assistindo → demais.
+        // Ordem do Início: Top 10 → Coletâneas de filmes → Continuar assistindo → Minha lista → demais.
+        List<Item> cont = continueFor(HOME);
+        if (!cont.isEmpty()) personal.add(new Rows.Row("Continuar assistindo", cont, false));
         List<Item> favs = new ArrayList<>(Store.favorites(a, "movie"));
         favs.addAll(Store.favorites(a, "series"));
         if (!favs.isEmpty()) personal.add(new Rows.Row("Minha lista", favs, false));
-        List<Item> cont = continueFor(HOME);
-        if (!cont.isEmpty()) personal.add(new Rows.Row("Continuar assistindo", cont, false));
 
         // Cada origem pode preencher a Home assim que ficar pronta.
         int[] pending = {homeSections.size()};
