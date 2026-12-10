@@ -54,6 +54,7 @@ public final class Nav {
             String playType = it.seriesId != null ? "series" : "movie";
             PlayQueue.Entry e = new PlayQueue.Entry(playType, it.id, it.ext == null ? "mp4" : it.ext, it.name, it.subtitle);
             e.image = it.image; e.seriesId = it.seriesId; e.plot = it.plot; e.startPosMs = it.resumeMs;
+            e.platform = Catalog.platformOfItem(it);
             List<PlayQueue.Entry> q = new ArrayList<>();
             q.add(e);
             PlayQueue.set(q, 0);
