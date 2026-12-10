@@ -437,46 +437,51 @@ public final class Catalog {
             "American Horror Story", "Gossip Girl", "Os Simpsons", "Bob Esponja"
     };
 
-    // Franquias de filmes, da mais conhecida para a menos conhecida (ordem da fileira "Coletâneas").
-    // Cada linha: nome mostrado | prefixos do título (normalizado) separados por ";".
+    // Franquias de filmes na ordem da fileira "Coletâneas": Marvel, DC, depois as mais conhecidas.
+    // Cada linha: nome mostrado | prefixos do título (normalizado) separados por ";" | ano mínimo (opcional).
     private static final String[] FRANCHISES = {
+            "Vingadores|vingadores;os vingadores|2012", "Homem de Ferro|homem de ferro", "Capitão América|capitao america",
+            "Thor|thor", "Homem-Aranha|homem aranha;o espetacular homem aranha", "Guardiões da Galáxia|guardioes da galaxia",
+            "Pantera Negra|pantera negra", "Doutor Estranho|doutor estranho", "Homem-Formiga|homem formiga", "X-Men|x men",
+            "Wolverine|wolverine;logan", "Deadpool|deadpool", "Venom|venom", "Quarteto Fantástico|quarteto fantastico",
+            "Blade|+blade;blade o cacador de vampiros;blade trinity", "Motoqueiro Fantasma|motoqueiro fantasma",
+            "Batman|batman;o cavaleiro das trevas", "Superman|superman;o homem de aco", "Liga da Justiça|liga da justica",
+            "Mulher-Maravilha|mulher maravilha", "Aquaman|aquaman", "Shazam|shazam", "Esquadrão Suicida|esquadrao suicida",
             "Harry Potter|harry potter;animais fantasticos", "Velozes e Furiosos|velozes e furiosos;+velozes furiosos;hobbs shaw",
-            "Vingadores|vingadores;os vingadores", "Homem-Aranha|homem aranha;o espetacular homem aranha", "Star Wars|star wars",
-            "O Senhor dos Anéis|o senhor dos aneis", "O Hobbit|o hobbit", "Jurassic Park e World|jurassic park;jurassic world;o mundo perdido jurassic",
-            "Missão Impossível|missao impossivel", "Piratas do Caribe|piratas do caribe", "Toy Story|toy story", "Shrek|shrek",
-            "John Wick|john wick", "Jogos Vorazes|jogos vorazes", "Matrix|matrix", "Transformers|transformers",
-            "Batman|batman;o cavaleiro das trevas", "Homem de Ferro|homem de ferro", "Capitão América|capitao america",
-            "Thor|thor", "Guardiões da Galáxia|guardioes da galaxia", "Pantera Negra|pantera negra", "Doutor Estranho|doutor estranho",
-            "Homem-Formiga|homem formiga", "X-Men|x men", "Deadpool|deadpool", "Wolverine|wolverine;logan",
-            "Venom|venom", "Rocky|rocky", "Creed|creed", "Rambo|rambo", "Duro de Matar|duro de matar",
-            "Máquina Mortífera|maquina mortifera", "O Exterminador do Futuro|o exterminador do futuro", "Alien|alien",
-            "Predador|predador;o predador", "Indiana Jones|indiana jones", "De Volta para o Futuro|de volta para o futuro",
-            "Os Mercenários|os mercenarios", "Busca Implacável|busca implacavel", "Bad Boys|bad boys", "Homens de Preto|mib;homens de preto",
-            "Carga Explosiva|carga explosiva", "007 James Bond|007", "Top Gun|top gun", "Kung Fu Panda|kung fu panda",
-            "Madagascar|madagascar", "Meu Malvado Favorito|meu malvado favorito", "Minions|minions", "A Era do Gelo|a era do gelo",
-            "Carros|carros", "Os Incríveis|os incriveis", "Frozen|frozen", "Como Treinar o Seu Dragão|como treinar o seu dragao",
-            "Hotel Transilvânia|hotel transilvania", "Pets|pets", "Procurando Nemo e Dory|procurando nemo;procurando dory",
-            "Monstros S.A.|monstros s a;universidade monstros", "Divertida Mente|divertida mente", "Detona Ralph|detona ralph;wifi ralph",
-            "Rio|+rio;rio 2", "Uma Noite no Museu|uma noite no museu", "Esqueceram de Mim|esqueceram de mim", "Jumanji|jumanji",
+            "O Senhor dos Anéis|o senhor dos aneis", "O Hobbit|o hobbit", "Star Wars|star wars",
+            "Jurassic Park e World|jurassic park;jurassic world;o mundo perdido jurassic", "Missão Impossível|missao impossivel",
+            "Piratas do Caribe|piratas do caribe", "John Wick|john wick", "Jogos Vorazes|jogos vorazes", "Matrix|matrix",
+            "Transformers|transformers", "007 James Bond|007", "Indiana Jones|indiana jones",
+            "De Volta para o Futuro|de volta para o futuro", "Toy Story|toy story", "Shrek|shrek",
+            "Meu Malvado Favorito|meu malvado favorito", "Minions|minions", "Kung Fu Panda|kung fu panda",
+            "A Era do Gelo|a era do gelo", "Rocky|rocky", "Creed|creed", "Rambo|rambo",
+            "O Exterminador do Futuro|o exterminador do futuro", "Duro de Matar|duro de matar",
+            "Invocação do Mal|invocacao do mal", "A Saga Crepúsculo|a saga crepusculo;crepusculo", "Avatar|avatar",
+            "Godzilla e Kong|godzilla;kong", "Planeta dos Macacos|planeta dos macacos", "Máquina Mortífera|maquina mortifera",
+            "Alien|alien", "Predador|predador;o predador", "Os Mercenários|os mercenarios", "Busca Implacável|busca implacavel",
+            "Bad Boys|bad boys", "Homens de Preto|mib;homens de preto", "Carga Explosiva|carga explosiva", "Top Gun|top gun",
+            "Madagascar|madagascar", "Carros|carros", "Os Incríveis|os incriveis", "Frozen|frozen",
+            "Como Treinar o Seu Dragão|como treinar o seu dragao", "Hotel Transilvânia|hotel transilvania", "Pets|pets",
+            "Procurando Nemo e Dory|procurando nemo;procurando dory", "Monstros S.A.|monstros s a;universidade monstros",
+            "Divertida Mente|divertida mente", "Detona Ralph|detona ralph;wifi ralph", "Rio|+rio;rio 2",
+            "Uma Noite no Museu|uma noite no museu", "Esqueceram de Mim|esqueceram de mim", "Jumanji|jumanji",
             "Gente Grande|gente grande", "Todo Mundo em Pânico|todo mundo em panico", "American Pie|american pie",
-            "Se Beber, Não Case!|se beber nao case", "Entrando numa Fria|entrando numa fria", "Invocação do Mal|invocacao do mal",
-            "Annabelle|annabelle", "Jogos Mortais|jogos mortais", "Atividade Paranormal|atividade paranormal",
-            "Premonição|premonicao", "Pânico|+panico;panico 2;panico 3;panico 4;panico 5;panico vi", "Halloween|halloween",
+            "Se Beber, Não Case!|se beber nao case", "Entrando numa Fria|entrando numa fria", "Annabelle|annabelle",
+            "Jogos Mortais|jogos mortais", "Atividade Paranormal|atividade paranormal", "Premonição|premonicao",
+            "Pânico|+panico;panico 2;panico 3;panico 4;panico 5;panico vi", "Halloween|halloween",
             "A Hora do Pesadelo|a hora do pesadelo", "Sexta-Feira 13|sexta feira 13", "O Chamado|o chamado",
             "Sobrenatural|sobrenatural", "Uma Noite de Crime|uma noite de crime", "It: A Coisa|it a coisa;+it capitulo dois",
-            "Resident Evil|resident evil", "Anjos da Noite|anjos da noite", "A Saga Crepúsculo|a saga crepusculo;crepusculo",
-            "Divergente|divergente;a serie divergente", "Maze Runner|maze runner", "Planeta dos Macacos|planeta dos macacos",
-            "Godzilla e Kong|godzilla;kong", "Mad Max|mad max", "Duna|duna", "Avatar|avatar", "Kill Bill|kill bill",
+            "Resident Evil|resident evil", "Anjos da Noite|anjos da noite", "Divergente|divergente;a serie divergente",
+            "Maze Runner|maze runner", "Mad Max|mad max", "Duna|duna", "Kill Bill|kill bill",
             "O Poderoso Chefão|o poderoso chefao", "Sherlock Holmes|sherlock holmes", "Truque de Mestre|truque de mestre",
             "Onze Homens e um Segredo|onze homens;doze homens;treze homens;oito mulheres", "Karatê Kid|karate kid",
-            "Need for Speed e Corrida|+a corrida mortal", "Tropa de Elite|tropa de elite", "Minha Mãe é uma Peça|minha mae e uma peca",
-            "De Pernas pro Ar|de pernas pro ar", "Os Smurfs|os smurfs", "Alvin e os Esquilos|alvin e os esquilos",
-            "Scooby-Doo|scooby doo", "Barbie|barbie", "Sonic|sonic", "Os Croods|os croods", "Shazam|shazam", "Aquaman|aquaman",
-            "Mulher-Maravilha|mulher maravilha", "Esquadrão Suicida|esquadrao suicida", "Liga da Justiça|liga da justica",
-            "Superman|superman;o homem de aco", "Quarteto Fantástico|quarteto fantastico", "Hellboy|hellboy",
-            "Blade|+blade;blade o cacador de vampiros;blade trinity", "Motoqueiro Fantasma|motoqueiro fantasma", "Kingsman|kingsman", "Equalizer|o protetor",
+            "Need for Speed e Corrida|+a corrida mortal", "Tropa de Elite|tropa de elite",
+            "Minha Mãe é uma Peça|minha mae e uma peca", "De Pernas pro Ar|de pernas pro ar", "Os Smurfs|os smurfs",
+            "Alvin e os Esquilos|alvin e os esquilos", "Scooby-Doo|scooby doo", "Barbie|barbie", "Sonic|sonic",
+            "Os Croods|os croods", "Hellboy|hellboy", "Kingsman|kingsman", "Equalizer|o protetor",
             "Invasão|invasao a casa branca;invasao a londres;invasao ao servico secreto", "Rua do Medo|rua do medo",
-            "A Freira|a freira", "Bird Box|bird box", "Um Lugar Silencioso|um lugar silencioso", "Os Pinguins|os pinguins de madagascar"
+            "A Freira|a freira", "Bird Box|bird box", "Um Lugar Silencioso|um lugar silencioso",
+            "Os Pinguins|os pinguins de madagascar"
     };
     private static final Pattern NUMBER_TAIL = Pattern.compile("\\d{1,2}( .*)?");
     private static final Pattern SEQUEL = Pattern.compile("^(.*?\\S)\\s+(?:parte\\s+)?(\\d{1,2}|ii|iii|iv|v|vi|vii|viii)(?:\\s.*)?$");
@@ -490,12 +495,14 @@ public final class Catalog {
         if (cached != null) return cached;
         List<Item> all = itemsOf(section, null);
         String[] names = new String[FRANCHISES.length];
+        int[] since = new int[FRANCHISES.length];
         List<List<Item>> found = new ArrayList<>();
         // Índice pela primeira palavra: cada título só é comparado com as franquias que começam igual.
         Map<String, List<Object[]>> byWord = new HashMap<>();
         for (int i = 0; i < FRANCHISES.length; i++) {
             String[] parts = FRANCHISES[i].split("\\|");
             names[i] = parts[0];
+            since[i] = parts.length > 2 ? Integer.parseInt(parts[2]) : 0;
             found.add(new ArrayList<>());
             for (String raw : parts[1].split(";")) {
                 boolean exact = raw.startsWith("+");
@@ -520,6 +527,8 @@ public final class Catalog {
                 String p = (String) c[1];
                 boolean exact = (Boolean) c[2];
                 int idx = (Integer) c[0];
+                // Ano mínimo (Vingadores da Marvel) recusa homônimos antigos ou sem ano.
+                if (since[idx] > 0 && year(item) < since[idx]) continue;
                 boolean hit = title.equals(p) || (title.startsWith(p + " ") && (!exact || NUMBER_TAIL.matcher(title.substring(p.length() + 1)).matches()));
                 if (hit && (best < 0 || idx < best)) best = idx;
             }
