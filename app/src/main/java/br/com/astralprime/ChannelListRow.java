@@ -84,13 +84,15 @@ final class ChannelListRow extends LinearLayout {
         else description.setText(info);
     }
 
-    void bindRegion(String label, String states, int total, int color) {
+    /** Região de uma emissora: mostra a logo da emissora (sigla da região só enquanto ela não carrega). */
+    void bindRegion(String label, String states, int total, int color, Channels.Channel network) {
         selected = null;
         number.setText("›");
         initials.setText(Logos.initials(label));
         initials.setTextColor(Ui.TEXT);
         initials.setVisibility(View.VISIBLE);
-        ImageLoader.load(logo, null, 0, android.R.color.transparent);
+        ImageLoader.load(logo, network.logo, Channels.fallbackLogo(network.key, network.name), Ui.dp(getContext(), 68), android.R.color.transparent, true,
+                bitmap -> initials.setVisibility(View.INVISIBLE));
         icon.setBackground(Ui.round(ChannelCard.darker(color), Ui.dp(getContext(), 8)));
         name.setText(label);
         quality.setVisibility(View.GONE);

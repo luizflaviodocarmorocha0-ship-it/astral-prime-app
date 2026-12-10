@@ -63,7 +63,10 @@ public final class ChannelDialogs {
     // ------------------------------------------------------------ versões do canal
 
     /** Região e qualidade num só lugar; escolher uma qualidade já toca o canal. */
-    public static void versions(Activity a, Channels.Channel ch, Runnable changed, OnPlay onPlay) {
+    public static void versions(Activity a, Channels.Channel ch, Runnable changed, OnPlay onPlay) { versions(a, ch, changed, onPlay, null); }
+
+    /** Com {@code onFavorite}, o painel também favorita o canal (controles sem tecla ☰, como o da LG). */
+    public static void versions(Activity a, Channels.Channel ch, Runnable changed, OnPlay onPlay, Runnable onFavorite) {
         LinearLayout panel = panel(a);
         Channels.Prefs prefs = Channels.prefs(a);
         final String[] region = {Channels.region(a)};
@@ -125,6 +128,19 @@ public final class ChannelDialogs {
         Runnable paintToggle = () -> toggle.setText((remember[0] ? "◉  " : "○  ") + "Lembrar para este canal");
         paintToggle.run();
         toggle.setOnClickListener(v -> { remember[0] = !remember[0]; paintToggle.run(); });
+        if (onFavorite != null) {
+            TextView fav = Ui.text(a, "", 13, Ui.GOLD, Ui.BOLD);
+            fav.setFocusable(true);
+            fav.setClickable(true);
+            fav.setPadding(Ui.dp(a, 10), Ui.dp(a, 8), Ui.dp(a, 10), Ui.dp(a, 8));
+            fav.setBackground(Ui.states(Ui.round(0xFF2A2452, Ui.dp(a, 8), Ui.GOLD, Ui.dp(a, 2)), null, Ui.round(0x00000000, Ui.dp(a, 8))));
+            Runnable paintFav = () -> fav.setText(prefs.isFavorite(ch.key) ? "★  Remover dos favoritos" : "☆  Adicionar aos favoritos");
+            paintFav.run();
+            fav.setOnClickListener(v -> { onFavorite.run(); paintFav.run(); });
+            LinearLayout.LayoutParams fp = Ui.lp(Ui.WRAP, Ui.WRAP);
+            fp.rightMargin = Ui.dp(a, 10);
+            foot.addView(fav, fp);
+        }
         foot.addView(toggle, Ui.lp(0, Ui.WRAP, 1f));
         foot.addView(Ui.text(a, "VOLTAR fechar", 11, Ui.MUTED, Ui.BOLD));
         panel.addView(foot, Ui.lp(Ui.MATCH, Ui.WRAP));

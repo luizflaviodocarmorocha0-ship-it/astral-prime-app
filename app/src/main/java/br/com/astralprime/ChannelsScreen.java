@@ -387,7 +387,7 @@ public class ChannelsScreen implements Screen {
                 shown = affiliates.get(networkRegion);
                 title.setText(networkRegion.toUpperCase(Locale.ROOT));
                 count.setText(shown.size() + (shown.size() == 1 ? " canal" : " canais"));
-                footer.setText("OK assistir    ·    Segure OK para versões    ·    ← Regiões");
+                footer.setText("OK assistir    ·    Segure OK para favoritar e versões    ·    ← Regiões");
             }
             status.setVisibility(View.GONE);
             adapter.notifyDataSetChanged();
@@ -416,11 +416,11 @@ public class ChannelsScreen implements Screen {
         title.setText(category.toUpperCase(Locale.ROOT));
         count.setText(list.size() + (list.size() == 1 ? " canal" : " canais"));
         footer.setText("abertos".equals(bucket) ? "OK abrir emissora    ·    0–9 ir ao canal" :
-                "OK assistir    ·    Segure OK para versões    ·    ☰ favoritar");
+                "OK assistir    ·    Segure OK para favoritar e versões");
         adapter.notifyDataSetChanged();
         channelList.scrollToPosition(Math.max(0, Math.min(rememberedChannel, list.size() - 1)));
         if (list.isEmpty()) {
-            status.setText(FAV.equals(bucket) ? "Nenhum favorito ainda.\nNa linha do canal, aperte ☰ (menu) para favoritar."
+            status.setText(FAV.equals(bucket) ? "Nenhum favorito ainda.\nNa linha do canal, segure OK e escolha Adicionar aos favoritos."
                     : RECENT.equals(bucket) ? "Os canais que você assistir aparecem aqui." : "Nenhum canal nesta categoria.");
             status.setVisibility(View.VISIBLE);
         } else {
@@ -549,7 +549,8 @@ public class ChannelsScreen implements Screen {
                 int p = holder.getBindingAdapterPosition();
                 if (p == RecyclerView.NO_POSITION || (network != null && networkRegion == null)) return false;
                 List<Channels.Channel> active = shown;
-                ChannelDialogs.versions(a, active.get(p), () -> notifyItemChanged(p), item -> play(active, p, item));
+                Channels.Channel target = active.get(p);
+                ChannelDialogs.versions(a, target, () -> notifyItemChanged(p), item -> play(active, p, item), () -> toggleFavorite(target));
                 return true;
             });
             row.setOnFocusChangeListener((v, focused) -> {
@@ -600,7 +601,7 @@ public class ChannelsScreen implements Screen {
             if (network != null && networkRegion == null) {
                 String region = regions.get(position);
                 holder.row.bindRegion(region, android.text.TextUtils.join(" · ", regionStates.get(region)),
-                        inRegion(region).size(), Channels.bucket(network.bucket).color);
+                        inRegion(region).size(), Channels.bucket(network.bucket).color, network);
             } else {
                 Channels.Channel ch = shown.get(position);
                 Item item = playable(ch);
