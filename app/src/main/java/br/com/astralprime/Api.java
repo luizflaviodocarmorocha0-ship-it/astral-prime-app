@@ -76,7 +76,7 @@ public final class Api {
         Catalog.clear();
         Channels.invalidate();
         String revoked = recovery != null ? recovery + (cookie==null?"":"; "+cookie) : cookie;
-        cookie = null; user = null; recovery = null;
+        cookie = null; user = null; recovery = null; playCache.clear();
         Store.setAdultUnlocked(false);
         if(revoked!=null)new Thread(()->{
             HttpURLConnection connection=null;
@@ -518,9 +518,44 @@ public final class Api {
         catch (ApiException ignored) { /* A telemetria não interfere na reprodução. */ }
     }
 
+    // Rota de canal ao vivo guardada por 30 min (por sessão): a troca começa a tocar sem esperar o
+    // servidor. Os vizinhos são preparados com warm=1, que não conta como reprodução.
+    private static final class PlayHit { final Play play; final String session; final long at;
+        PlayHit(Play play, String session) { this.play = play; this.session = session; this.at = System.currentTimeMillis(); } }
+    private static final java.util.Map<String, PlayHit> playCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static String playQuery(String type, String id, String ext) {
+        return "/api/play?tipo=" + type + "&id=" + id + (ext != null && ext.matches("[a-z0-9]{2,5}") ? "&ext=" + ext : "");
+    }
+    public static Play cachedPlay(String type, String id, String ext) {
+        if (!"live".equals(type)) return null;
+        PlayHit h = playCache.get(playQuery(type, id, ext));
+        if (h == null || cookie == null || !cookie.equals(h.session) || System.currentTimeMillis() - h.at > 30 * 60_000L) return null;
+        return h.play;
+    }
+    public static void forgetPlay(String type, String id, String ext) { playCache.remove(playQuery(type, id, ext)); }
+    private static void keepPlay(String type, String id, String ext, Play p, String session) {
+        if (!"live".equals(type) || session == null) return;
+        if (playCache.size() > 400) playCache.clear();
+        playCache.put(playQuery(type, id, ext), new PlayHit(p, session));
+    }
+    public static void warmPlay(String type, String id, String ext) {
+        if (!"live".equals(type) || cookie == null || cachedPlay(type, id, ext) != null) return;
+        final String session = cookie;
+        new Thread(() -> {
+            try { Play p = fetchPlay(playQuery(type, id, ext) + "&warm=1"); keepPlay(type, id, ext, p, session); }
+            catch (Exception ignored) { /* Só uma preparação: a troca pede a rota normalmente. */ }
+        }, "warm-play").start();
+    }
+
     /** /api/play — devolve a URL direta e a rota pelo proxy /media do próprio site (preferida). */
     public static Play play(String type, String id, String ext) throws ApiException {
-        String q = "/api/play?tipo=" + type + "&id=" + id + (ext != null && ext.matches("[a-z0-9]{2,5}") ? "&ext=" + ext : "");
+        final String session = cookie;
+        Play p = fetchPlay(playQuery(type, id, ext));
+        keepPlay(type, id, ext, p, session);
+        return p;
+    }
+
+    private static Play fetchPlay(String q) throws ApiException {
         JSONObject j = get(q, in -> {
             try { return new JSONObject(readAll(in)); } catch (Exception e) { return new JSONObject(); }
         });

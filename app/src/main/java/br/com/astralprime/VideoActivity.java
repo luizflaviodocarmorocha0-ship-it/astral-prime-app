@@ -83,6 +83,7 @@ public class VideoActivity extends Activity {
     private String format;
     private int token;
     private int retries;
+    private boolean fromCache, skipCache;
     private boolean liveWindowRecovered;
     private final PlaybackTelemetry telemetry = new PlaybackTelemetry();
     private PlayQueue.Entry trackedEntry;
@@ -155,6 +156,8 @@ public class VideoActivity extends Activity {
             @Override public void onRenderedFirstFrame() {
                 if (trackedEntry == null) return;
                 telemetry.rendered(trackedEntry);
+                fromCache = false;
+                warmNeighbors();
                 retries = 0;
                 liveWindowRecovered = false;
             }
@@ -230,23 +233,21 @@ public class VideoActivity extends Activity {
         player.stop();
         routes.clear();
         final int t = ++token;
+        Api.Play hit = skipCache ? null : Api.cachedPlay(e.type, e.id, e.ext);
+        skipCache = false;
+        fromCache = hit != null;
+        if (hit != null) {
+            // Rota já conhecida: toca na hora e confirma no servidor em paralelo.
+            PlaybackTelemetry.confirm(() -> { try { Api.play(e.type, e.id, e.ext); } catch (Exception ignored) { } });
+            usePlay(hit, e);
+            return;
+        }
         new Thread(() -> {
             try {
                 Api.Play p = Api.play(e.type, e.id, e.ext);
                 ui.post(() -> {
                     if (t != token || isFinishing()) return;
-                    routes.clear();
-                    // Rota preferida: proxy /media do próprio site (a CDN direta pode bloquear o IP).
-                    if (isHttpsMedia(p.fallback)) routes.add(p.fallback);
-                    if (isHttpsMedia(p.url) && !routes.contains(p.url)) routes.add(p.url);
-                    if (routes.isEmpty()) {
-                        showError("Não foi possível obter uma rota segura de reprodução.");
-                        return;
-                    }
-                    format = p.format;
-                    routeIdx = 0;
-                    startRoute(e.startPosMs);
-                    e.startPosMs = 0;
+                    usePlay(p, e);
                 });
             } catch (Api.ApiException ex) {
                 ui.post(() -> {
@@ -257,6 +258,31 @@ public class VideoActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    private void usePlay(Api.Play p, PlayQueue.Entry e) {
+        routes.clear();
+        // Rota preferida: proxy /media do próprio site (a CDN direta pode bloquear o IP).
+        if (isHttpsMedia(p.fallback)) routes.add(p.fallback);
+        if (isHttpsMedia(p.url) && !routes.contains(p.url)) routes.add(p.url);
+        if (routes.isEmpty()) {
+            showError("Não foi possível obter uma rota segura de reprodução.");
+            return;
+        }
+        format = p.format;
+        routeIdx = 0;
+        startRoute(e.startPosMs);
+        e.startPosMs = 0;
+    }
+
+    /** Prepara os canais de cima e de baixo para a próxima troca. */
+    private void warmNeighbors() {
+        int n = queue.size();
+        if (!live || n < 2) return;
+        for (int d : new int[]{1, -1}) {
+            PlayQueue.Entry x = queue.get(((idx + d) % n + n) % n);
+            Api.warmPlay(x.type, x.id, x.ext);
+        }
     }
 
     private static boolean isHttpsMedia(String value) {
@@ -291,6 +317,14 @@ public class VideoActivity extends Activity {
             return;
         }
         long pos = live ? 0 : Math.max(0, player.getCurrentPosition());
+        if (fromCache) {
+            // A rota guardada falhou (sessão renovada, por ex.): pede uma nova ao servidor.
+            fromCache = false; skipCache = true;
+            PlayQueue.Entry e = queue.get(idx);
+            Api.forgetPlay(e.type, e.id, e.ext);
+            playIndex(idx);
+            return;
+        }
         if (routeIdx + 1 < routes.size()) { routeIdx++; startRoute(pos); return; }
         if (retries < 2) {
             // Pede a URL de novo (renova a sessão se expirou) antes de desistir.
@@ -387,7 +421,7 @@ public class VideoActivity extends Activity {
         if (pendingZap != null) ui.removeCallbacks(pendingZap);
         final int target = idx;
         pendingZap = () -> { retries = 0; playIndex(target); };
-        ui.postDelayed(pendingZap, 450);
+        ui.postDelayed(pendingZap, 150);
     }
 
     /** Número digitado: canal da fila atual ou, se não estiver nela, a categoria dele. */

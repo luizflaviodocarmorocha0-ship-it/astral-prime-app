@@ -275,7 +275,7 @@ public class ChannelsScreen implements Screen {
             ui.removeCallbacks(pendingSelect);
             if (!has || requestingAdultPin || id.equals(bucket) || Channels.ADULT.equals(id)) return;
             pendingSelect = () -> select(id, false);
-            ui.postDelayed(pendingSelect, 220);
+            ui.postDelayed(pendingSelect, 80);
         });
         row.setOnClickListener(v -> {
             ui.removeCallbacks(pendingSelect);

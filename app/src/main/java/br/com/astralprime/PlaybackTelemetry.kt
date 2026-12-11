@@ -56,6 +56,8 @@ internal class PlaybackTelemetry {
     }
 
     companion object {
+        /** Roda na mesma fila dos eventos: confirma a reprodução antes do aviso "tocando". */
+        @JvmStatic fun confirm(task: Runnable) { deliveries.execute(task) }
         private val deliveries = ThreadPoolExecutor(
             0, 1, 30, TimeUnit.SECONDS, ArrayBlockingQueue(8), ThreadPoolExecutor.DiscardOldestPolicy(),
         )
