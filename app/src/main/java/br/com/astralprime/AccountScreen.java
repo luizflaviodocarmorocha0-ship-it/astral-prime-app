@@ -57,7 +57,6 @@ public class AccountScreen implements Screen {
 
     /** Valores públicos do Assine (fallback quando a origem não lista as opções). */
     static final Plan[] DEFAULT_PLANS = {
-            new Plan("quinzenal", "Quinzenal", 1290, 15),
             new Plan("mensal", "Mensal", 2490, 30),
             new Plan("trimestral", "Trimestral", 6990, 90),
             new Plan("semestral", "Semestral", 12990, 180),
