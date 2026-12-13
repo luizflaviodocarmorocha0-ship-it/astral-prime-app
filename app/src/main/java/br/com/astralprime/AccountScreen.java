@@ -51,16 +51,17 @@ public class AccountScreen implements Screen {
     static final String WHATSAPP_LABEL = "(11) 98747-0505";
 
     static final class Plan {
-        final String id, name; final int cents, days;
-        Plan(String id, String name, int cents, int days) { this.id = id; this.name = name; this.cents = cents; this.days = days; }
+        final String id, name; final int cents, days, screens;
+        Plan(String id, String name, int cents, int days, int screens) { this.id = id; this.name = name; this.cents = cents; this.days = days; this.screens = screens; }
     }
 
     /** Valores públicos do Assine (fallback quando a origem não lista as opções). */
     static final Plan[] DEFAULT_PLANS = {
-            new Plan("mensal", "Mensal", 2490, 30),
-            new Plan("trimestral", "Trimestral", 6990, 90),
-            new Plan("semestral", "Semestral", 12990, 180),
-            new Plan("anual", "Anual", 24990, 365),
+            new Plan("quinzenal", "Quinzenal", 1090, 15, 1),
+            new Plan("mensal", "Mensal", 1990, 30, 2),
+            new Plan("trimestral", "Trimestral", 5890, 90, 2),
+            new Plan("semestral", "Semestral", 10990, 180, 3),
+            new Plan("anual", "Anual", 21990, 365, 3),
     };
 
     private final HomeActivity a;
@@ -547,7 +548,7 @@ public class AccountScreen implements Screen {
                     JSONObject o = arr.optJSONObject(i);
                     if (o == null) continue;
                     Plan base = byId(o.optString("id"));
-                    if (base != null) out.add(new Plan(base.id, base.name, o.optInt("amount", base.cents), base.days));
+                    if (base != null) out.add(new Plan(base.id, base.name, o.optInt("amount", base.cents), base.days, base.screens));
                 }
                 if (!out.isEmpty()) a.runOnUiThread(() -> { if (visible) setPlans(out); });
             } catch (Exception ignore) { /* mantém os valores públicos do Assine */ }
@@ -578,7 +579,7 @@ public class AccountScreen implements Screen {
             name.setTextColor(Ui.textStates(Ui.INK, Ui.TEXT, Ui.TEXT));
             name.setDuplicateParentStateEnabled(true);
             description.addView(name);
-            TextView desc = Ui.text(a, period(p.days), 11, Ui.MUTED, Ui.MEDIUM);
+            TextView desc = Ui.text(a, period(p.days) + " · " + screens(p.screens), 11, Ui.MUTED, Ui.MEDIUM);
             desc.setTextColor(Ui.textStates(0xFF5A4512, Ui.MUTED, Ui.MUTED));
             desc.setDuplicateParentStateEnabled(true);
             desc.setSingleLine(true);
@@ -593,7 +594,7 @@ public class AccountScreen implements Screen {
             row.setMinimumHeight(Ui.dp(a, 44));
             LinearLayout.LayoutParams lp = Ui.lp(Ui.MATCH, Ui.WRAP);
             lp.bottomMargin = Ui.dp(a, 6);
-            row.setContentDescription(p.name + ", " + period(p.days) + ", R$ " + money(p.cents));
+            row.setContentDescription(p.name + ", " + period(p.days) + ", " + screens(p.screens) + ", R$ " + money(p.cents));
             row.setOnClickListener(v -> select(p));
             row.setOnFocusChangeListener((v, hasFocus) -> { if (hasFocus) select(p); });
             row.setTag(p);
@@ -808,6 +809,8 @@ public class AccountScreen implements Screen {
             return d == null ? -1 : d.getTime();
         } catch (Exception e) { return -1; }
     }
+
+    static String screens(int n) { return n + (n == 1 ? " tela" : " telas"); }
 
     static String money(int cents) {
         return String.format(Locale.ROOT, "%d,%02d", cents / 100, cents % 100);
