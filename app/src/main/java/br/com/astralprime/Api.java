@@ -356,6 +356,9 @@ public final class Api {
                     if (it.name == null) it.name = "Sem título";
                     it.name = it.name.replaceFirst("^\\s*\\+\\s*", "").trim();
                     if (it.categoryId == null) it.categoryId = "";
+                    // Canal reconhecido usa o logo embutido: o ícone do fornecedor de vários
+                    // canais (ex.: Globo) está fora do ar e virava cartão sem capa.
+                    if ("live".equals(type)) { String local = Logos.channel(it.name); if (local != null) it.image = local; }
                     out.add(it);
                     if (progress != null && (out.size() & 511) == 0) progress.parsed(out.size());
                 }

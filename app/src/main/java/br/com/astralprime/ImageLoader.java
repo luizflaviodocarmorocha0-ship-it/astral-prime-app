@@ -54,11 +54,24 @@ public final class ImageLoader {
         load(view, rawUrl, null, targetW, placeholder, alpha, callback);
     }
 
+    private static final java.util.regex.Pattern TMDB = java.util.regex.Pattern.compile("^(https://image\\.tmdb\\.org/t/p/)(original|w(\\d+)(?:_and_h\\d+_[a-z0-9]+)?)/");
+
+    /** Capa do TMDB no menor tamanho que ainda cobre a largura pedida: menos download e decodificação ao rolar. */
+    static String tmdbSized(String url, int width) {
+        if (url == null || width <= 0) return url;
+        java.util.regex.Matcher m = TMDB.matcher(url);
+        if (!m.find()) return url;
+        String size = width <= 342 ? "w342" : width <= 500 ? "w500" : width <= 780 ? "w780" : null;
+        if (size == null) return url;
+        boolean larger = "original".equals(m.group(2)) || (m.group(3) != null && Integer.parseInt(m.group(3)) > Integer.parseInt(size.substring(1)));
+        return larger ? m.group(1) + size + "/" + url.substring(m.end()) : url;
+    }
+
     static void load(ImageView view, String rawUrl, String fallbackUrl, int targetW, int placeholder,
                      boolean alpha, ArtworkLoaded callback) {
         if (rawUrl == null) rawUrl = fallbackUrl;
         int decodeWidth = DevicePerformance.isEconomy(view.getContext()) ? Math.min(targetW, 480) : targetW;
-        final String url = rawUrl != null && rawUrl.startsWith(ASSET) ? rawUrl : Api.abs(rawUrl);
+        final String url = rawUrl != null && rawUrl.startsWith(ASSET) ? rawUrl : tmdbSized(Api.abs(rawUrl), decodeWidth);
         final android.content.res.AssetManager assets = view.getContext().getAssets();
         if (url != null && url.matches("asset://platforms/(crunchyroll|universal-plus)\\.png")) view.setColorFilter(0xFFF5F0FF);
         else view.clearColorFilter();
