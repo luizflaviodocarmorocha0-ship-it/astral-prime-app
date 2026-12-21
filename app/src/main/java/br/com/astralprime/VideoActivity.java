@@ -49,6 +49,7 @@ public class VideoActivity extends Activity {
     private ExoPlayer player;
     private PlayerView view;
     private DefaultHttpDataSource.Factory http;
+    private ChunkedDataSource.Factory chunked;
     private View infoBox, errorBox;
     private TextView infoTitle, infoSub, errorText;
     private LiveOverlay overlay;
@@ -146,7 +147,7 @@ public class VideoActivity extends Activity {
                 .build();
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(this).setEnableDecoderFallback(true);
         player = new ExoPlayer.Builder(this, renderers)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(http, ext))
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(chunked = new ChunkedDataSource.Factory(http), ext))
                 .setLoadControl(load)
                 .build();
         player.setAudioAttributes(AudioAttributes.DEFAULT, true);
@@ -300,6 +301,8 @@ public class VideoActivity extends Activity {
             headers.put("Referer", Api.BASE + "/assistir");
         }
         http.setDefaultRequestProperties(headers);
+        // Filme/série (arquivo único) em pedaços de 8 MB; ao vivo e HLS seguem com pedido normal.
+        chunked.enabled = !live && !"hls".equals(format) && !"ts".equals(format);
         MediaItem.Builder b = new MediaItem.Builder().setUri(u);
         if ("hls".equals(format)) b.setMimeType(MimeTypes.APPLICATION_M3U8);
         else if ("ts".equals(format)) b.setMimeType(MimeTypes.VIDEO_MP2T);
