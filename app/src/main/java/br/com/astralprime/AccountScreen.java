@@ -122,7 +122,8 @@ public class AccountScreen implements Screen {
         head.addView(logout);
         page.addView(head, Ui.lp(Ui.MATCH, Ui.WRAP));
 
-        LinearLayout main = Ui.row(a);
+        boolean compact=a.getResources().getConfiguration().screenWidthDp<960;
+        LinearLayout main = compact?Ui.column(a):Ui.row(a);
         main.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams mp = Ui.lp(Ui.MATCH, Ui.WRAP);
         mp.topMargin = Ui.dp(a, 18);
@@ -130,7 +131,7 @@ public class AccountScreen implements Screen {
 
         // ---- Coluna da esquerda ----
         LinearLayout left = Ui.column(a);
-        main.addView(left, Ui.lp(0, Ui.WRAP, 1.3f));
+        main.addView(left, compact?Ui.lp(Ui.MATCH,Ui.WRAP):Ui.lp(0, Ui.WRAP, 1.3f));
 
         // Cartão do plano com o anel de dias.
         LinearLayout plan = Ui.row(a);
@@ -202,21 +203,24 @@ public class AccountScreen implements Screen {
         LinearLayout right = Ui.column(a);
         right.setBackground(Ui.round(0xFF16133A, Ui.dp(a, 18), 0xFF3A3470, Ui.dp(a, 1)));
         right.setPadding(Ui.dp(a, 20), Ui.dp(a, 18), Ui.dp(a, 20), Ui.dp(a, 18));
-        LinearLayout.LayoutParams rpp = Ui.lp(0, Ui.WRAP, 0.9f);
-        rpp.leftMargin = Ui.dp(a, 24);
+        LinearLayout.LayoutParams rpp = compact?Ui.lp(Ui.MATCH,Ui.WRAP):Ui.lp(0, Ui.WRAP, 1f);
+        if(compact)rpp.topMargin=Ui.dp(a,18);else rpp.leftMargin=Ui.dp(a,24);
         main.addView(right, rpp);
         right.addView(Ui.kicker(a, "Renovar pelo celular"));
         planList = Ui.column(a);
         LinearLayout.LayoutParams pl = Ui.lp(Ui.MATCH, Ui.WRAP);
         pl.topMargin = Ui.dp(a, 10);
         right.addView(planList, pl);
-        LinearLayout qrRow = Ui.row(a);
-        qrRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout qrRow = Ui.column(a);
+        qrRow.setGravity(Gravity.CENTER_HORIZONTAL);
+        qrRow.setPadding(Ui.dp(a,14),Ui.dp(a,14),Ui.dp(a,14),Ui.dp(a,14));
+        qrRow.setBackground(Ui.round(0xFF1C1840,Ui.dp(a,16),0xFF484170,Ui.dp(a,1)));
         qr = new ImageView(a);
         qr.setBackground(Ui.round(Color.WHITE, Ui.dp(a, 12)));
         int qp = Ui.dp(a, 8);
         qr.setPadding(qp, qp, qp, qp);
-        qrRow.addView(qr, Ui.lp(Ui.dp(a, 136), Ui.dp(a, 136)));
+        qrRow.addView(qr, Ui.lp(Ui.dp(a, 180), Ui.dp(a, 180)));
+        qr.setVisibility(View.GONE);
         LinearLayout qrText = Ui.column(a);
         payTitle = Ui.display(a, "", 18);
         payHint = Ui.text(a, "Escaneie para pagar com Pix, cartão ou boleto. A TV atualiza sozinha quando o pagamento for aprovado.", 12, Ui.MUTED, Ui.MEDIUM);
@@ -224,8 +228,10 @@ public class AccountScreen implements Screen {
         qrText.addView(payTitle);
         qrText.addView(payHint);
         Ui.margins(payHint, 0, Ui.dp(a, 8), 0, 0);
-        LinearLayout.LayoutParams qtp = Ui.lp(0, Ui.WRAP, 1f);
-        qtp.leftMargin = Ui.dp(a, 14);
+        LinearLayout.LayoutParams qtp = Ui.lp(Ui.MATCH, Ui.WRAP);
+        qtp.topMargin = Ui.dp(a, 12);
+        payTitle.setGravity(Gravity.CENTER);
+        payHint.setGravity(Gravity.CENTER);
         qrRow.addView(qrText, qtp);
         LinearLayout.LayoutParams qrp = Ui.lp(Ui.MATCH, Ui.WRAP);
         qrp.topMargin = Ui.dp(a, 6);
@@ -275,20 +281,21 @@ public class AccountScreen implements Screen {
         t.setFocusable(true);
         t.setClickable(true);
         t.setOnClickListener(click);
-        Ui.focusZoom(t, 1.04f);
+
         TextView ic = Ui.text(a, icon, 20, Ui.TEXT, Ui.BOLD);
         TextView ti = Ui.text(a, title, 14, Ui.TEXT, Ui.BOLD);
-        ti.setSingleLine(true);
+        ti.setMaxLines(2);
         ti.setEllipsize(TextUtils.TruncateAt.END);
         TextView su = Ui.text(a, sub, 11, Ui.MUTED, Ui.MEDIUM);
-        su.setSingleLine(true);
+        su.setMaxLines(2);
         su.setEllipsize(TextUtils.TruncateAt.END);
         t.addView(ic);
         t.addView(ti);
         t.addView(su);
         Ui.margins(ti, 0, Ui.dp(a, 8), 0, Ui.dp(a, 3));
         t.setContentDescription(title);
-        LinearLayout.LayoutParams lp = Ui.lp(0, Ui.dp(a, 92), 1f);
+        t.setMinimumHeight(Ui.dp(a,105));
+        LinearLayout.LayoutParams lp = Ui.lp(0, Ui.WRAP, 1f);
         lp.rightMargin = Ui.dp(a, 10);
         lp.bottomMargin = Ui.dp(a, 10);
         row.addView(t, lp);
@@ -497,6 +504,7 @@ public class AccountScreen implements Screen {
         payTitle.setText((p.name + " · R$ " + money(p.cents)).toUpperCase(Locale.ROOT));
         qrGeneration++;
         qr.setImageDrawable(null);
+        qr.setVisibility(View.GONE);
         payHint.setText("Pressione OK no plano para gerar o QR Code.");
         qr.setContentDescription("QR Code para pagar o plano " + p.name);
     }
@@ -518,6 +526,7 @@ public class AccountScreen implements Screen {
     private void createRenewalQr(Plan plan) {
         int request=++qrGeneration;
         qr.setImageDrawable(null);
+        qr.setVisibility(View.GONE);
         payHint.setText("Preparando QR Code…");
         new Thread(() -> {
             try {
@@ -525,7 +534,8 @@ public class AccountScreen implements Screen {
                 a.runOnUiThread(() -> {
                     if (!visible || request!=qrGeneration) return;
                     qr.setImageBitmap(code);
-                    payHint.setText(code==null ? "Não foi possível gerar o QR." : "Escaneie para renovar esta conta. Código de uso único, válido por 5 minutos.");
+                    qr.setVisibility(code==null?View.GONE:View.VISIBLE);
+                    payHint.setText(code==null ? "Não foi possível gerar o QR." : "Escaneie para abrir o checkout com este plano e este acesso. Válido por 5 minutos.");
                 });
             } catch (Api.ApiException error) {
                 a.runOnUiThread(() -> { if (visible && request==qrGeneration) payHint.setText(error.getMessage()); });
@@ -588,6 +598,7 @@ public class AccountScreen implements Screen {
 
     private void bind(JSONObject me) {
         bindProfile(me);
+        Api.updateTrial(me);
         String plano = me.optString("plano", "");
         String periodo = me.optString("periodo", "");
         int telas = me.optInt("telas", 0);
@@ -616,7 +627,7 @@ public class AccountScreen implements Screen {
         statusBadge.setTextColor(fg);
         statusBadge.setBackground(Ui.round(bg, Ui.dp(a, 6)));
 
-        float total = trial ? 3 * 3600000L : (match != null ? match.days : 30) * day;
+        float total = trial ? 2 * 3600000L : (match != null ? match.days : 30) * day;
         float frac = until > 0 ? Math.max(0f, Math.min(1f, left / total)) : 0f;
         int ringColor = left <= 0 ? 0xFFFF5C7A : soon ? 0xFFFFB443 : Ui.GOLD;
         if (until <= 0) ring.set(0f, "—", "sem validade", Ui.MUTED);

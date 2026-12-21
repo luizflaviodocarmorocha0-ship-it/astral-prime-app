@@ -36,6 +36,28 @@ public class HomeActivity extends Activity {
     private boolean resumedOnce;
     private NumberZap zap;
     private int swallowUp = -1;
+    private TextView trialClock;
+    private boolean sentToPayment;
+    private final android.os.Handler clock=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable tick=new Runnable(){
+        @Override public void run(){
+            long expires=Api.trialEndsAt;
+            long remaining=expires-System.currentTimeMillis();
+            boolean show=expires>0&&remaining>0;
+            trialClock.setVisibility(show?View.VISIBLE:View.GONE);
+            int inset=show?Ui.dp(HomeActivity.this,27):0;
+            if(content.getPaddingTop()!=inset)content.setPadding(0,inset,0,0);
+            if(show){
+                long minutes=(remaining+59999)/60000;
+                trialClock.setText("Teste · "+(minutes/60)+"h "+String.format(java.util.Locale.ROOT,"%02d",minutes%60)+"min");
+                sentToPayment=false;
+            }else if(expires>0&&!sentToPayment){
+                sentToPayment=true;
+                showKey("account");
+            }
+            clock.postDelayed(this,1000);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -104,14 +126,22 @@ public class HomeActivity extends Activity {
         zap = new NumberZap(this, this::playChannel);
         zap.setTranslationZ(40f);
         root.addView(zap, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        trialClock=Ui.text(this,"",12,Ui.GOLD,Ui.BOLD);
+        trialClock.setPadding(Ui.dp(this,9),Ui.dp(this,4),Ui.dp(this,9),Ui.dp(this,4));
+        trialClock.setBackground(Ui.round(0xEE241C3A,Ui.dp(this,12),0xFF706052,Ui.dp(this,1)));
+        FrameLayout.LayoutParams clockPosition=Ui.flp(Ui.WRAP,Ui.WRAP,Gravity.TOP|Gravity.END);
+        clockPosition.topMargin=Ui.dp(this,7);
+        clockPosition.rightMargin=Ui.dp(this,16);
+        root.addView(trialClock,clockPosition);
+        trialClock.setVisibility(View.GONE);
         setContentView(root);
         // Lineup de canais em segundo plano: números do controle funcionam em qualquer tela.
         new Thread(() -> { try { Channels.load(this); } catch (Api.ApiException ignored) { } }).start();
 
         root.getViewTreeObserver().addOnGlobalFocusChangeListener((oldF, newF) -> setRailOpen(newF != null && isInside(newF, rail)));
 
-        show(0);
-        content.post(() -> screens[0].focusDefault());
+        if(getIntent().getBooleanExtra("open_account",false)){ sentToPayment=true; showKey("account"); }
+        else { show(0); content.post(() -> { if(current==0)screens[0].focusDefault(); }); }
     }
 
     private void setRailOpen(boolean open) {
@@ -247,9 +277,13 @@ public class HomeActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        clock.removeCallbacks(tick);
+        tick.run();
         if (!resumedOnce) { resumedOnce = true; return; }
         if (current >= 0 && screens[current] != null) screens[current].onResume();
     }
+
+    @Override protected void onPause(){ clock.removeCallbacks(tick); super.onPause(); }
 
     @Override
     protected void onDestroy() {

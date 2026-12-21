@@ -106,8 +106,10 @@ public class ChannelsScreen implements Screen {
         chipScroll = new HorizontalScrollView(a);
         chipScroll.setHorizontalScrollBarEnabled(false);
         chipScroll.addView(chips);
-        th.addView(chipScroll, Ui.lp(Ui.WRAP, Ui.WRAP));
-        right.addView(th, Ui.lp(Ui.MATCH, Ui.dp(a, 40)));
+        right.addView(th, Ui.lp(Ui.MATCH, Ui.dp(a, 35)));
+        chipScroll.setFillViewport(false);
+        chipScroll.setClipToPadding(false);
+        right.addView(chipScroll, Ui.lp(Ui.MATCH, Ui.dp(a, 47)));
 
         FrameLayout gridBox = new FrameLayout(a);
         grid = new RecyclerView(a);
@@ -320,6 +322,7 @@ public class ChannelsScreen implements Screen {
     /** Filtros: as categorias originais do servidor que caíram neste assunto. */
     private void buildChips() {
         chips.removeAllViews();
+        chipScroll.scrollTo(0,0);
         List<String> names = new ArrayList<>();
         for (Channels.Channel ch : channelsOf(bucket)) for (String s : ch.serverCategories) if (!names.contains(s)) names.add(s);
         if (names.size() < 2 || FAV.equals(bucket) || RECENT.equals(bucket)) { chipScroll.setVisibility(View.GONE); return; }
@@ -332,7 +335,7 @@ public class ChannelsScreen implements Screen {
         TextView c = Ui.chip(a, label);
         c.setTag(value);
         c.setActivated(value == null ? filter == null : value.equals(filter));
-        c.getLayoutParams().height = Ui.dp(a, 32);
+        c.getLayoutParams().height = Ui.dp(a, 40);
         c.setTextSize(12);
         c.setOnClickListener(v -> {
             filter = value;
@@ -341,6 +344,15 @@ public class ChannelsScreen implements Screen {
                 chips.getChildAt(i).setActivated(tag == null ? filter == null : tag.equals(filter));
             }
             showList();
+        });
+        c.setOnFocusChangeListener((v,hasFocus) -> {
+            if(hasFocus)chipScroll.requestChildFocus(chips,v);
+        });
+        c.setOnKeyListener((v,key,event) -> {
+            if(event.getAction()!=KeyEvent.ACTION_DOWN)return false;
+            if(key==KeyEvent.KEYCODE_DPAD_DOWN&&!shown.isEmpty()){ focusGrid(); return true; }
+            if(key==KeyEvent.KEYCODE_DPAD_LEFT&&chips.indexOfChild(v)==0){ focusActiveCategory(); return true; }
+            return false;
         });
         chips.addView(c);
     }
@@ -420,6 +432,7 @@ public class ChannelsScreen implements Screen {
                 if (p == RecyclerView.NO_POSITION) return false;
                 if (code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_BOOKMARK || code == KeyEvent.KEYCODE_PROG_YELLOW) { toggleFavorite(shown.get(p)); return true; }
                 if (code == KeyEvent.KEYCODE_INFO || code == KeyEvent.KEYCODE_PROG_BLUE) { v.performLongClick(); return true; }
+                if(code==KeyEvent.KEYCODE_DPAD_UP&&p<4&&focusActiveChip())return true;
                 if (code == KeyEvent.KEYCODE_DPAD_LEFT && p % 4 == 0) { focusActiveCategory(); return true; }
                 return false;
             });
@@ -433,6 +446,15 @@ public class ChannelsScreen implements Screen {
         }
 
         @Override public int getItemCount() { return shown.size(); }
+    }
+
+    private boolean focusActiveChip() {
+        if(chipScroll.getVisibility()!=View.VISIBLE)return false;
+        for(int i=0;i<chips.getChildCount();i++){
+            View chip=chips.getChildAt(i);
+            if(chip.isActivated())return chip.requestFocus();
+        }
+        return chips.getChildCount()>0&&chips.getChildAt(0).requestFocus();
     }
 
     private void focusActiveCategory() {
