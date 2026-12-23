@@ -274,8 +274,24 @@ public class DetailActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        showProgress();
+        LibrarySync.sync(this, 20000, this::showProgress);
+    }
+
+    /** Botão principal e barras dos episódios conforme o ponto salvo (neste ou em outro aparelho). */
+    private void showProgress() {
+        if (isFinishing()) return;
         updatePlayLabel();
+        if (!collection) updateListLabel();
         if (episodesBySeason != null) { epAdapter.notifyDataSetChanged(); updateSeriesPlay(); }
+    }
+
+    private long lastTouch;
+    @Override
+    public void onUserInteraction() {
+        long now = android.os.SystemClock.elapsedRealtime(), idle = lastTouch == 0 ? 0 : now - lastTouch;
+        lastTouch = now;
+        if (idle > 60000) LibrarySync.sync(this, 15000, this::showProgress);
     }
 
     private void load() {
@@ -428,6 +444,7 @@ public class DetailActivity extends Activity {
         List<PlayQueue.Entry> q = new ArrayList<>();
         PlayQueue.Entry e = new PlayQueue.Entry("movie", id, ext == null ? "mp4" : ext, name, null);
         e.plot = plot.getText().toString();
+        e.categoryId = categoryId;
         e.image = image;
         Store.Progress pr = Store.progress(this, "movie", id);
         if (pr != null && pr.pos > 60000 && !pr.finished()) e.startPosMs = pr.pos;
@@ -615,7 +632,7 @@ public class DetailActivity extends Activity {
             List<PlayQueue.Entry> fq = new ArrayList<>();
             for (Item f : films) {
                 PlayQueue.Entry e = new PlayQueue.Entry("movie", f.id, f.ext == null ? "mp4" : f.ext, Catalog.displayTitle(f.name), null);
-                e.image = f.image; e.plot = f.plot;
+                e.image = f.image; e.plot = f.plot; e.categoryId = f.categoryId;
                 fq.add(e);
             }
             if (pos < 0 || pos >= fq.size()) return;
@@ -645,6 +662,7 @@ public class DetailActivity extends Activity {
                 entry.image = seriesCover == null || seriesCover.isEmpty() ? image : seriesCover;
                 entry.seriesId = id;
                 entry.seriesName = name;
+                entry.categoryId = categoryId;
                 entry.season = season;
                 entry.plot = epPlot(e);
                 entry.genreMask = genreMask;

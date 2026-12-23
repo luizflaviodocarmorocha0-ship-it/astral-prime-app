@@ -94,7 +94,7 @@ public class VideoActivity extends Activity {
     private final Runnable hideOverlay = () -> { if (overlay != null) overlay.setVisibility(View.GONE); view.requestFocus(); };
     private final Runnable saveTick = new Runnable() {
         @Override public void run() {
-            saveProgress();
+            saveProgress(false);
             if (trackedEntry != null && player != null && player.isPlaying()) telemetry.heartbeat(trackedEntry);
             ui.postDelayed(this, 10000);
         }
@@ -172,7 +172,7 @@ public class VideoActivity extends Activity {
                     }
                 }
                 if (state == Player.STATE_ENDED && !live && !awaitingMedia) {
-                    saveProgress();
+                    saveProgress(true);
                     if (ending && countdown != null) playIndex(idx + 1);
                     else showEnd(true);
                 }
@@ -206,7 +206,7 @@ public class VideoActivity extends Activity {
     }
 
     private void playIndex(int i) {
-        saveProgress();
+        saveProgress(true);
         closeVod();
         awaitingMedia = true;
         creditsChosen = false;
@@ -440,7 +440,7 @@ public class VideoActivity extends Activity {
         int start = 0;
         for (Channels.Channel c : list) { if (c == ch) start = q.size(); q.add(Channels.entry(this, c)); }
         if (q.isEmpty()) q.add(Channels.entry(this, ch));
-        saveProgress();
+        saveProgress(true);
         queue = q;
         PlayQueue.set(q, start);
         triedSiblings.clear(); triedIds.clear(); retries = 0;
@@ -616,12 +616,12 @@ public class VideoActivity extends Activity {
     }
 
     /** Guarda o ponto de filmes/episódios (Continuar assistindo). */
-    private void saveProgress() {
+    private void saveProgress(boolean force) {
         if (player == null || live || queue == null || idx < 0 || idx >= queue.size()) return;
         long dur = player.getDuration();
         long pos = player.getCurrentPosition();
         if (dur == C.TIME_UNSET || dur <= 0 || pos <= 0) return;
-        Store.saveProgress(this, queue.get(idx), pos, dur);
+        Store.saveProgress(this, queue.get(idx), pos, dur, force);
     }
 
     private final Runnable expireTrial=() -> {
@@ -635,7 +635,7 @@ public class VideoActivity extends Activity {
     protected void onPause() {
         ui.removeCallbacks(expireTrial);
         super.onPause();
-        saveProgress();
+        saveProgress(true);
         if (player != null) {
             resumeAfterPause = player.getPlayWhenReady();
             player.pause();

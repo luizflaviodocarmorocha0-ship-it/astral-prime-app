@@ -416,6 +416,7 @@ public class BrowseScreen implements Screen {
             it.image = pr.image;
             it.ext = pr.ext;
             it.seriesId = pr.seriesId;
+            it.categoryId = pr.categoryId;
             it.resumeMs = pr.pos;
             it.progress = pr.fraction();
             out.add(it);
@@ -433,18 +434,10 @@ public class BrowseScreen implements Screen {
         if (homeLoading) return;
         homeLoading = true;
         final int t = ++token;
-        List<Rows.Row> personal = new ArrayList<>();
-        // Ordem do Início: Top 10 → Coletâneas de filmes → Continuar assistindo → Minha lista → demais.
-        List<Item> cont = continueFor(HOME);
-        if (!cont.isEmpty()) personal.add(new Rows.Row("Continuar assistindo", cont, false));
-        List<Item> favs = new ArrayList<>(Store.favorites(a, "movie"));
-        favs.addAll(Store.favorites(a, "series"));
-        if (!favs.isEmpty()) personal.add(new Rows.Row("Minha lista", favs, false));
-
         // Cada origem pode preencher a Home assim que ficar pronta.
         int[] pending = {homeSections.size()};
         Api.ApiException[] failure = {null};
-        if (!personal.isEmpty() && rows.rowCount() == 0) publishHome(personal);
+        if (rows.rowCount() == 0 && !personalRows().isEmpty()) publishHome();
         progress.setVisibility(rows.rowCount() == 0 ? View.VISIBLE : View.GONE);
         status.setVisibility(View.GONE);
         for (int i = 0; i < homeSections.size(); i++) {
@@ -471,7 +464,7 @@ public class BrowseScreen implements Screen {
                     if (error != null) failure[0] = error;
                     if (error == null) homeSections.set(source, ready);
                     pending[0]--;
-                    if (!ready.isEmpty() || pending[0] == 0) publishHome(personal);
+                    if (!ready.isEmpty() || pending[0] == 0) publishHome();
                     if (pending[0] == 0) {
                         homeLoading = false;
                         progress.setVisibility(View.GONE);
@@ -482,11 +475,23 @@ public class BrowseScreen implements Screen {
         }
     }
 
-    private void publishHome(List<Rows.Row> personal) {
+    /** Lido na hora de mostrar: a sincronização pode chegar enquanto o catálogo carrega. */
+    private List<Rows.Row> personalRows() {
+        List<Rows.Row> personal = new ArrayList<>();
+        // Ordem do Início: Top 10 → Coletâneas de filmes → Continuar assistindo → Minha lista → demais.
+        List<Item> cont = continueFor(HOME);
+        if (!cont.isEmpty()) personal.add(new Rows.Row("Continuar assistindo", cont, false));
+        List<Item> favs = new ArrayList<>(Store.favorites(a, "movie"));
+        favs.addAll(Store.favorites(a, "series"));
+        if (!favs.isEmpty()) personal.add(new Rows.Row("Minha lista", favs, false));
+        return personal;
+    }
+
+    private void publishHome() {
         List<Rows.Row> list = new ArrayList<>();
         for (List<Rows.Row> section : homeSections) for (Rows.Row row : section) if (row.ranked) list.add(row);
         for (List<Rows.Row> section : homeSections) for (Rows.Row row : section) if (COLLECTIONS_ROW.equals(row.title)) list.add(row);
-        list.addAll(personal);
+        list.addAll(personalRows());
         for (List<Rows.Row> section : homeSections) for (Rows.Row row : section) if (!row.ranked && !COLLECTIONS_ROW.equals(row.title)) list.add(row);
         if (list.isEmpty()) return;
         boolean firstLoad = rows.rowCount() == 0;

@@ -389,9 +389,24 @@ public class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         clock.removeCallbacks(tick);
-        if (!paymentOnly) tick.run();
+        if (!paymentOnly) { tick.run(); syncLibrary(15000); }
         if (!resumedOnce) { resumedOnce = true; return; }
         if (current >= 0 && screens[current] != null) screens[current].onResume();
+    }
+
+    /** Traz o que foi visto em outros aparelhos e refaz "Continuar assistindo" se o Início estiver aberto. */
+    private void syncLibrary(long maxAge) {
+        LibrarySync.sync(this, maxAge, () -> {
+            if (!isFinishing() && !paymentOnly && current >= 0 && "home".equals(KEYS[current]) && screens[current] != null) screens[current].onResume();
+        });
+    }
+
+    private long lastTouch;
+    @Override
+    public void onUserInteraction() {
+        long now = android.os.SystemClock.elapsedRealtime(), idle = lastTouch == 0 ? 0 : now - lastTouch;
+        lastTouch = now;
+        if (idle > 60000 && !paymentOnly) syncLibrary(15000);
     }
 
     @Override protected void onPause(){ clock.removeCallbacks(tick); super.onPause(); }

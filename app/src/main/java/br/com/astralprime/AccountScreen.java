@@ -508,7 +508,7 @@ public class AccountScreen implements Screen {
 
     private void showHistory() {
         List<Store.Progress> h = Store.history(a);
-        if (h.isEmpty()) { Toast.makeText(a, "Você ainda não assistiu nada neste aparelho.", Toast.LENGTH_SHORT).show(); return; }
+        if (h.isEmpty()) { Toast.makeText(a, "Você ainda não assistiu nada.", Toast.LENGTH_SHORT).show(); return; }
         int n = Math.min(h.size(), 25);
         String[] lines = new String[n];
         SimpleDateFormat f = new SimpleDateFormat("dd/MM", Locale.ROOT);
@@ -517,9 +517,9 @@ public class AccountScreen implements Screen {
             String what = p.title + (p.subtitle != null ? " · " + p.subtitle : "");
             lines[i] = f.format(new Date(p.at)) + "   " + what + (p.finished() ? "   ✓" : "   " + Math.round(p.fraction() * 100) + "%");
         }
-        dialog("Histórico neste aparelho (" + h.size() + ")").setItems(lines, null)
+        dialog("Histórico (" + h.size() + ")").setItems(lines, null)
                 .setPositiveButton("Fechar", null)
-                .setNeutralButton("Limpar histórico", (d, w) -> { Store.clearHistory(a); updateTiles(); })
+                .setNeutralButton("Limpar em todos os aparelhos", (d, w) -> { Store.clearHistory(a); updateTiles(); })
                 .show();
     }
 

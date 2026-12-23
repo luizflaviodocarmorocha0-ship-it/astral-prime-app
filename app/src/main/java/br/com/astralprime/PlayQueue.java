@@ -15,6 +15,7 @@ public final class PlayQueue {
         public String plot, season, seriesName;
         public int genreMask;
         public String seriesId;   // episódio: série a que pertence
+        public String categoryId;
         public long startPosMs;   // retomar de onde parou
         public boolean adult;
         public String channelKey; // canal agrupado: permite trocar de versão se esta falhar

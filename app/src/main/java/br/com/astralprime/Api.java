@@ -514,6 +514,16 @@ public final class Api {
         public String url, fallback, format;
     }
 
+    /** /api/library — onde parou e Minha lista. Sessão vencida é refeita uma vez, como nas consultas. */
+    static JSONObject library(JSONObject payload) throws ApiException {
+        try { return tvPost("/api/library", payload, true, false); }
+        catch (ApiException error) {
+            if (error.code != 401) throw error;
+            cookie = null;
+            return tvPost("/api/library", payload, true, false);
+        }
+    }
+
     static void reportPlayback(String endpoint, JSONObject payload) {
         if (cookie == null) return;
         String path = "failure".equals(endpoint) ? "/api/playback/failure" : "/api/playback/activity";
