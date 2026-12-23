@@ -142,7 +142,10 @@ public final class Catalog {
             s.byCategory.put(c.id, l);
             if (c.adult) { s.adult.add(c); adultIds.add(c.id); } else s.categories.add(c);
         }
-        for (Item it : items) if (!adultIds.contains(it.categoryId) && s.categoryName.containsKey(it.categoryId)) s.all.add(it);
+        // O mesmo filme pode vir em duas categorias (gênero e plataforma): na lista geral (busca) entra uma vez.
+        Set<String> once = new HashSet<>();
+        for (Item it : items) if (!adultIds.contains(it.categoryId) && s.categoryName.containsKey(it.categoryId)
+                && ("live".equals(type) || once.add(it.id))) s.all.add(it);
         synchronized (Catalog.class) {
             if (request != generation || !java.util.Objects.equals(account, Api.user()))
                 throw new Api.ApiException(0, "O acesso mudou durante o carregamento.");
