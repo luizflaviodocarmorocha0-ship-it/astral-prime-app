@@ -548,7 +548,7 @@ public class AccountScreen implements Screen {
                     JSONObject o = arr.optJSONObject(i);
                     if (o == null) continue;
                     Plan base = byId(o.optString("id"));
-                    if (base != null) out.add(new Plan(base.id, base.name, o.optInt("amount", base.cents), base.days, base.screens));
+                    if (base != null) out.add(new Plan(base.id, base.name, o.optInt("amount", base.cents), base.days, o.optInt("screens", base.screens)));
                 }
                 if (!out.isEmpty()) a.runOnUiThread(() -> { if (visible) setPlans(out); });
             } catch (Exception ignore) { /* mantém os valores públicos do Assine */ }
