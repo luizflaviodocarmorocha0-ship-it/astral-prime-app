@@ -95,7 +95,7 @@ public class Hero extends FrameLayout {
         subtitle.setSingleLine(true);
         subtitle.setEllipsize(TextUtils.TruncateAt.END);
         subtitle.setVisibility(GONE);
-        meta = Ui.text(c, "", 13.5f, Ui.SOFT, Ui.BOLD);
+        meta = Ui.text(c, "", 13.5f, Ui.SOFT, Ui.face(c, 600));
         meta.setSingleLine(true);
         meta.setEllipsize(TextUtils.TruncateAt.END);
         plot = Ui.text(c, "", 14, 0xFFD9D5F2, Ui.MEDIUM);
@@ -278,6 +278,8 @@ public class Hero extends FrameLayout {
         title.setText(name[0]);
         float size = name[0].length() > 34 ? (chips ? 23 : 28) : name[0].length() > 19 ? (chips ? 29 : 35) : (chips ? 35 : 48);
         title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ui.dp(getContext(), size));
+        int slack = Ui.slack(getContext(), size);
+        Ui.margins(title, 0, -slack, 0, -slack);
         subtitle.setText(name[1]);
         subtitle.setVisibility(name[1].isEmpty() ? GONE : VISIBLE);
         List<String> m = new ArrayList<>();

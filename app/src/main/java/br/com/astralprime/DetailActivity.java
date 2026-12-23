@@ -123,22 +123,21 @@ public class DetailActivity extends Activity {
         title = Ui.heading(this, "", 45);
         title.setMaxLines(2);
         col.addView(title, Ui.lp(Ui.MATCH, Ui.WRAP));
-        Ui.margins(title, 0, Ui.dp(this, series ? 6 : 9), 0, 0);
         subtitle = Ui.text(this, "", series ? 19 : 21, series ? Ui.SOFT : Ui.TEXT, Ui.heavy(this));
         subtitle.setSingleLine(true);
         subtitle.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(subtitle, Ui.lp(Ui.MATCH, Ui.WRAP));
         Ui.margins(subtitle, 0, Ui.dp(this, 3), 0, 0);
         showTitle(name);
-        meta = Ui.text(this, "", 12.8f, Ui.SOFT, Ui.BOLD);
+        meta = Ui.text(this, "", 12.8f, Ui.SOFT, Ui.face(this, 600));
         meta.setSingleLine(true);
         meta.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(meta, Ui.lp(Ui.MATCH, Ui.dp(this, 18)));
         Ui.margins(meta, 0, Ui.dp(this, series ? 9 : 13), 0, 0);
-        plot = Ui.text(this, "", series ? 12.8f : 13.5f, Ui.SOFT, Ui.MEDIUM);
+        plot = Ui.text(this, "", series ? 12.8f : 13.5f, Ui.SOFT, Ui.face(this, 500));
         plot.setMaxLines(series ? 3 : 5);
         plot.setEllipsize(TextUtils.TruncateAt.END);
-        plot.setLineSpacing(0, series ? 1.28f : 1.36f);
+        plot.setLineSpacing(0, Ui.lead(this, series ? 1.5f : 1.6f));
         col.addView(plot, Ui.lp(Ui.dp(this, 450), Ui.WRAP));
         Ui.margins(plot, 0, Ui.dp(this, series ? 7 : 10), 0, 0);
 
@@ -209,7 +208,10 @@ public class DetailActivity extends Activity {
         String[] t = collection ? new String[]{full == null ? "" : full, ""} : Titles.split(full);
         title.setText(t[0]);
         int n = t[0].length();
-        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ui.dp(this, n > 34 ? (series ? 26 : 28) : n > 20 ? (series ? 32 : 35) : (series ? 42 : 45)));
+        float size = n > 34 ? (series ? 26 : 28) : n > 20 ? (series ? 32 : 35) : (series ? 42 : 45);
+        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ui.dp(this, size));
+        int slack = Ui.slack(this, size);
+        Ui.margins(title, 0, Ui.dp(this, series ? 6 : 9) - slack, 0, -slack);
         subtitle.setText(t[1]);
         subtitle.setVisibility(t[1].isEmpty() ? View.GONE : View.VISIBLE);
     }
@@ -393,7 +395,7 @@ public class DetailActivity extends Activity {
         text.addView(heading);
         Ui.margins(heading, 0, Ui.dp(this, 5), 0, Ui.dp(this, 5));
         String detail = "Série" + (count > 0 ? " · " + count + (count == 1 ? " temporada" : " temporadas") : "");
-        text.addView(Ui.text(this, detail, 11.2f, 0xFFB7B2D0, Ui.MEDIUM));
+        text.addView(Ui.text(this, detail, 11.2f, 0xFFB7B2D0, Ui.face(this, 500)));
         card.addView(text, Ui.lp(0, Ui.WRAP, 1f));
         Ui.margins(text, Ui.dp(this, 15), 0, Ui.dp(this, 10), 0);
         card.addView(Ui.text(this, "›", 21, 0xFFB7B2D0, Ui.MEDIUM));
@@ -799,10 +801,10 @@ public class DetailActivity extends Activity {
             TextView name = Ui.text(c, "", 14.2f, Ui.TEXT, Ui.heavy(c));
             name.setSingleLine(true);
             name.setEllipsize(TextUtils.TruncateAt.END);
-            TextView desc = Ui.text(c, "", 10.6f, 0xFFB7B2D0, Ui.MEDIUM);
+            TextView desc = Ui.text(c, "", 10.6f, 0xFFB7B2D0, Ui.face(c, 500));
             desc.setLines(2);
             desc.setEllipsize(TextUtils.TruncateAt.END);
-            desc.setLineSpacing(Ui.dp(c, 2), 1f);
+            desc.setLineSpacing(0, Ui.lead(c, 1.5f));
             body.addView(state);
             body.addView(name);
             body.addView(desc);

@@ -42,27 +42,38 @@ public final class Ui {
     // Desenho novo (Início e fichas): dourado do botão, texto claro, cartão e fundo.
     static final int CTA = 0xFFF5C45E, CTA_INK = 0xFF17120A, SOFT = 0xFFD6D2EA, PANEL = 0xFF15132A, STAGE = 0xFF0A0916;
 
-    private static volatile Typeface heavy;
+    private static final java.util.Map<Integer, Typeface> FACES = new java.util.concurrent.ConcurrentHashMap<>();
+    private static volatile boolean manrope;
 
-    /** Títulos do desenho novo: Manrope ExtraBold quando o pacote traz a fonte; senão, a do sistema. */
-    static Typeface heavy(Context c) {
-        Typeface t = heavy;
+    /** Manrope no peso pedido (arquivo variável, Android 8+); nos aparelhos mais antigos, a fonte do sistema. */
+    static Typeface face(Context c, int weight) {
+        Typeface t = FACES.get(weight);
         if (t != null) return t;
-        t = BOLD;
+        t = weight >= 600 ? BOLD : MEDIUM;
         if (android.os.Build.VERSION.SDK_INT >= 26) {
             try {
                 Typeface own = new Typeface.Builder(c.getApplicationContext().getAssets(), "fonts/Manrope.ttf")
-                        .setFontVariationSettings("'wght' 800").setWeight(800).build();
-                if (own != null) t = own;
+                        .setFontVariationSettings("'wght' " + weight).setWeight(weight).build();
+                if (own != null) { t = own; manrope = true; }
             } catch (RuntimeException ignored) { /* pacote sem a fonte */ }
         }
-        return heavy = t;
+        FACES.put(weight, t);
+        return t;
     }
+
+    static Typeface heavy(Context c) { return face(c, 800); }
+
+    /** Entrelinha do desenho (em "em") convertida para a altura natural da fonte em uso. */
+    static float lead(Context c, float em) { heavy(c); return em / (manrope ? 1.366f : 1.172f); }
+
+    /** A Manrope reserva espaço extra acima e abaixo das letras; em título grande ele abre um vão. */
+    static int slack(Context c, float size) { heavy(c); return manrope ? dp(c, size * .11f) : 0; }
 
     /** Título em caixa normal (o `display` é o antigo, condensado e em maiúsculas). */
     static TextView heading(Context c, String s, float sp) {
         TextView t = text(c, s, sp, TEXT, heavy(c));
         t.setLetterSpacing(-0.02f);
+        t.setLineSpacing(0, lead(c, 1.05f));
         t.setEllipsize(TextUtils.TruncateAt.END);
         return t;
     }
