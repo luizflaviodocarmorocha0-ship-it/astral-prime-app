@@ -64,7 +64,7 @@ public class ChannelsScreen implements Screen {
         this.a = a;
         root = new FrameLayout(a);
         main = Ui.column(a);
-        main.setPadding(Ui.dp(a, 26), 0, Ui.dp(a, 22), Ui.dp(a, 6));
+        main.setPadding(Ui.dp(a, 32), 0, Ui.dp(a, 30), Ui.dp(a, 6));
         root.addView(main, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         LinearLayout body = Ui.row(a);
@@ -75,7 +75,7 @@ public class ChannelsScreen implements Screen {
         catPane = Ui.column(a);
         TextView heading = Ui.display(a, "Canais", 27);
         catPane.addView(heading, Ui.lp(Ui.MATCH, Ui.dp(a, 32)));
-        body.addView(catPane, Ui.lp(Ui.dp(a, 178), Ui.MATCH));
+        body.addView(catPane, Ui.lp(Ui.dp(a, 200), Ui.MATCH));
         catScroll = new ScrollView(a);
         catScroll.setVerticalScrollBarEnabled(false);
         cats = Ui.column(a);

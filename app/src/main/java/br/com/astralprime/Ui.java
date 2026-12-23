@@ -39,6 +39,85 @@ public final class Ui {
     public static final Typeface BOLD = Typeface.create("sans-serif", Typeface.BOLD);
     public static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
+    // Desenho novo (Início e fichas): dourado do botão, texto claro, cartão e fundo.
+    static final int CTA = 0xFFF5C45E, CTA_INK = 0xFF17120A, SOFT = 0xFFD6D2EA, PANEL = 0xFF15132A, STAGE = 0xFF0A0916;
+
+    private static volatile Typeface heavy;
+
+    /** Títulos do desenho novo: Manrope ExtraBold quando o pacote traz a fonte; senão, a do sistema. */
+    static Typeface heavy(Context c) {
+        Typeface t = heavy;
+        if (t != null) return t;
+        t = BOLD;
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            try {
+                Typeface own = new Typeface.Builder(c.getApplicationContext().getAssets(), "fonts/Manrope.ttf")
+                        .setFontVariationSettings("'wght' 800").setWeight(800).build();
+                if (own != null) t = own;
+            } catch (RuntimeException ignored) { /* pacote sem a fonte */ }
+        }
+        return heavy = t;
+    }
+
+    /** Título em caixa normal (o `display` é o antigo, condensado e em maiúsculas). */
+    static TextView heading(Context c, String s, float sp) {
+        TextView t = text(c, s, sp, TEXT, heavy(c));
+        t.setLetterSpacing(-0.02f);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        return t;
+    }
+
+    /** Botão do desenho novo: anel branco afastado no foco. A altura já inclui o espaço do anel. */
+    static final float RING = 4.5f;
+    static TextView pill(Context c, String label, boolean primary) {
+        TextView t = text(c, label, 13.5f, primary ? CTA_INK : TEXT, heavy(c));
+        float r = dp(c, 10.5f);
+        int gap = dp(c, RING);
+        android.graphics.drawable.InsetDrawable rest = new android.graphics.drawable.InsetDrawable(round(primary ? CTA : 0x24FFFFFF, r), gap);
+        android.graphics.drawable.LayerDrawable focus = new android.graphics.drawable.LayerDrawable(new Drawable[]{
+                round(0x00000000, r + gap, TEXT, dp(c, 2.2f)),
+                new android.graphics.drawable.InsetDrawable(round(primary ? CTA : 0x3DFFFFFF, r), gap)});
+        t.setBackground(states(focus, null, rest));
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(c, 24.5f), 0, dp(c, 24.5f), 0);
+        t.setFocusable(true);
+        t.setClickable(true);
+        t.setSingleLine(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 39 + 2 * RING));
+        lp.rightMargin = dp(c, 1);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    /** Número gigante vazado atrás da capa do Top 10 (proporções do desenho: capa 216 → número 208, traço 9). */
+    static final class RankView extends View {
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final int fill, poster;
+        private int stroke;
+        private String text = "";
+        RankView(Context c, int posterHeight, int stroke, int fill) {
+            super(c);
+            this.poster = posterHeight; this.stroke = stroke; this.fill = fill;
+            paint.setTypeface(heavy(c));
+            paint.setTextSize(posterHeight * .963f);
+            paint.setTextAlign(android.graphics.Paint.Align.RIGHT);
+            paint.setStrokeWidth(Math.max(2f, posterHeight * .042f));
+            paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            paint.setLetterSpacing(-0.06f);
+        }
+        void setText(String t) { if (!text.equals(t)) { text = t; invalidate(); } }
+        void setStroke(int color) { if (stroke != color) { stroke = color; invalidate(); } }
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            float x = getWidth() - poster * .03f, y = poster * .985f;
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setColor(stroke);
+            canvas.drawText(text, x, y, paint);
+            paint.setStyle(android.graphics.Paint.Style.FILL);
+            paint.setColor(fill);
+            canvas.drawText(text, x, y, paint);
+        }
+    }
+
     private static float screenScale(Context c) {
         android.content.res.Configuration bounds = c.getResources().getConfiguration();
         if (bounds.screenWidthDp < bounds.screenHeightDp) return 1f;
@@ -149,25 +228,6 @@ public final class Ui {
         f.setLayoutParams(lp);
         f.setMinimumWidth(dp(c, compact ? 54 : 70));
         return f;
-    }
-
-    /** Número grande vazado (Top 10): contorno dourado e miolo da cor do fundo. */
-    public static final class OutlineText extends TextView {
-        private int stroke;
-        private final int fill;
-        public OutlineText(Context c, int stroke, int fill) { super(c); this.stroke = stroke; this.fill = fill; }
-        public void setStroke(int color) { if (stroke != color) { stroke = color; invalidate(); } }
-        @Override protected void onDraw(android.graphics.Canvas canvas) {
-            android.graphics.Paint p = getPaint();
-            p.setStyle(android.graphics.Paint.Style.STROKE);
-            p.setStrokeWidth(dp(getContext(), 3));
-            p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
-            setTextColor(stroke);
-            super.onDraw(canvas);
-            p.setStyle(android.graphics.Paint.Style.FILL);
-            setTextColor(fill);
-            super.onDraw(canvas);
-        }
     }
 
     /** Botão principal (dourado) ou secundário (roxo escuro); ambos ganham anel dourado no foco. */

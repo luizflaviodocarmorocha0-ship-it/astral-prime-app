@@ -290,13 +290,13 @@ public final class Catalog {
         return 0;
     }
 
-    private static String normalizedTitle(Item item) {
+    static String normalizedTitle(Item item) {
         String key=item.titleKey;
         if(key==null) item.titleKey=key=titleKey(item.name==null?item.id:item.name);
         return key;
     }
 
-    private static String titleKey(String name) {
+    static String titleKey(String name) {
         return Rx.all(Rx.all(Rx.all(Ui.norm(name), "\\(.*?\\)|\\[.*?\\]", " "), "\\b(4k|uhd|fhd|hd|sd|dublado|legendado|dual|dub|leg|nacional|(19|20)\\d{2})\\b", " "), "[^a-z0-9]+", " ").trim();
     }
 
@@ -439,7 +439,7 @@ public final class Catalog {
 
     // Franquias de filmes na ordem da fileira "Coletâneas": Marvel, DC, depois as mais conhecidas.
     // Cada linha: nome mostrado | prefixos do título (normalizado) separados por ";" | ano mínimo (opcional).
-    private static final String[] FRANCHISES = {
+    static final String[] FRANCHISES = {
             "Vingadores|vingadores;os vingadores|2012", "Homem de Ferro|homem de ferro", "Capitão América|capitao america",
             "Thor|thor", "Homem-Aranha|homem aranha;o espetacular homem aranha", "Guardiões da Galáxia|guardioes da galaxia",
             "Pantera Negra|pantera negra", "Doutor Estranho|doutor estranho", "Homem-Formiga|homem formiga", "X-Men|x men",

@@ -32,7 +32,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Detalhe fixo de filme (Assistir, Minha lista, Trailer) ou de série (temporadas e episódios
+ * Ficha de filme (Assistir, Minha lista, Trailer e a série da mesma franquia, quando existir) ou de série (temporadas e episódios
  * com capa, duração, sinopse e progresso). Os dados vêm de /api/info; nada é inventado quando a
  * origem não informa.
  */
@@ -40,8 +40,10 @@ public class DetailActivity extends Activity {
 
     private String type, id, name, ext, image, categoryId;
     private ImageView backdrop;
-    private TextView kicker, title, plot, cast, error;
-    private LinearLayout badges, buttons;
+    private TextView kicker, subtitledTag, title, subtitle, meta, plot, error;
+    private LinearLayout buttons;
+    private FrameLayout root;
+    private View franchise;
     private TextView playBtn, listBtn, trailerBtn;
     private TvRecyclerView seasons, episodes;
     private boolean compact;
@@ -79,64 +81,78 @@ public class DetailActivity extends Activity {
         boolean series = "series".equals(type) || collection;
         compact = getResources().getConfiguration().screenHeightDp < 480;
 
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Ui.BG);
+        // Medidas do desenho 1280×720 convertidas para 960×540 (1 px = 0,75 dp).
+        android.util.DisplayMetrics screen = getResources().getDisplayMetrics();
+        int w = screen.widthPixels, h = screen.heightPixels;
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Ui.STAGE);
+        int artW = Math.round(w * (series ? .485f : .5f)), artH = series ? Math.round(h * .695f) : Ui.MATCH;
         backdrop = new ImageView(this);
         backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        backdrop.setAlpha(0.6f);
-        root.addView(backdrop, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
+        root.addView(backdrop, Ui.flp(artW, artH, Gravity.TOP | Gravity.END));
         View fx = new View(this);
-        fx.setBackground(Ui.fade(GradientDrawable.Orientation.LEFT_RIGHT, Ui.BG, Ui.alpha(Ui.BG, 0.88f), Ui.alpha(Ui.BG, 0.25f)));
-        root.addView(fx, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
+        fx.setBackground(Ui.fade(GradientDrawable.Orientation.LEFT_RIGHT, Ui.STAGE, Ui.alpha(Ui.STAGE, 0.45f), Ui.alpha(Ui.STAGE, 0f), Ui.alpha(Ui.STAGE, 0f)));
+        root.addView(fx, Ui.flp(artW + Ui.dp(this, 3), artH, Gravity.TOP | Gravity.END));
         View fy = new View(this);
-        fy.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, 0x00000000, Ui.BG));
-        root.addView(fy, Ui.flp(Ui.MATCH, Ui.dp(this, 220), Gravity.BOTTOM));
+        fy.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, Ui.alpha(Ui.STAGE, 0f), Ui.STAGE));
+        FrameLayout.LayoutParams shade = Ui.flp(Ui.MATCH, Math.round(h * (series ? .28f : .306f)), Gravity.TOP);
+        shade.topMargin = Math.round(h * (series ? .416f : .695f));
+        root.addView(fy, shade);
 
         LinearLayout col = Ui.column(this);
-        col.setPadding(Ui.dp(this, 44), Ui.dp(this, series ? 16 : 28), Ui.dp(this, 32), Ui.dp(this, 16));
-        root.addView(col, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
+        // Folga à esquerda para o anel de foco do botão não ser cortado.
+        int ringRoom = Ui.dp(this, Ui.RING);
+        col.setPadding(ringRoom, 0, 0, 0);
+        col.setClipToPadding(false);
+        FrameLayout.LayoutParams cp = Ui.flp(Ui.dp(this, 495) + ringRoom, Ui.WRAP, Gravity.TOP | Gravity.START);
+        cp.setMargins(Ui.dp(this, 42) - ringRoom, Ui.dp(this, series ? 30 : 48), 0, 0);
+        root.addView(col, cp);
 
-        Catalog.Section sec = Catalog.peek(type);
-        String platLogo = Logos.platform(sec == null || categoryId == null ? null : Catalog.platformOf(sec.categoryName.get(categoryId)));
-        if (platLogo != null) {
-            ImageView pl = new ImageView(this);
-            pl.setScaleType(ImageView.ScaleType.FIT_START);
-            pl.setAdjustViewBounds(true);
-            col.addView(pl, Ui.lp(Ui.WRAP, Ui.dp(this, compact ? 18 : 24)));
-            Ui.margins(pl, 0, 0, 0, Ui.dp(this, 5));
-            ImageLoader.load(pl, platLogo, Ui.dp(this, 150), android.R.color.transparent, true);
-        }
-        kicker = Ui.kicker(this, collection ? "Coletânea de filmes" : series ? "Série" : "Filme");
-        col.addView(kicker);
-        title = Ui.display(this, name, series ? (compact ? 33 : 39) : (compact ? 44 : 54));
-        title.setMaxLines(series && compact ? 1 : 2);
+        LinearLayout head = Ui.row(this);
+        kicker = Ui.text(this, collection ? "COLETÂNEA DE FILMES" : series ? "SÉRIE" : "FILME", 10.5f, Ui.CTA, Ui.heavy(this));
+        kicker.setLetterSpacing(0.14f);
+        head.addView(kicker);
+        subtitledTag = Ui.text(this, "LEGENDADO", 10.5f, Ui.SOFT, Ui.heavy(this));
+        subtitledTag.setLetterSpacing(0.06f);
+        subtitledTag.setPadding(Ui.dp(this, 7), Ui.dp(this, 3), Ui.dp(this, 7), Ui.dp(this, 3));
+        subtitledTag.setBackground(Ui.round(0x00000000, Ui.dp(this, 4.5f), 0xFF7C769C, Ui.dp(this, 1)));
+        head.addView(subtitledTag);
+        Ui.margins(subtitledTag, Ui.dp(this, 9), 0, 0, 0);
+        subtitledTag.setVisibility(Titles.subtitled(name) ? View.VISIBLE : View.GONE);
+        col.addView(head, Ui.lp(Ui.WRAP, Ui.dp(this, 20)));
+        title = Ui.heading(this, "", 45);
+        title.setMaxLines(2);
         col.addView(title, Ui.lp(Ui.MATCH, Ui.WRAP));
-        Ui.margins(title, 0, Ui.dp(this, 6), 0, 0);
-        badges = Ui.row(this);
-        col.addView(badges);
-        Ui.margins(badges, 0, Ui.dp(this, 6), 0, 0);
-        plot = Ui.text(this, "", 15, 0xFFDAD6F3, Ui.MEDIUM);
-        plot.setMaxLines(series ? (compact ? 1 : 2) : (compact ? 3 : 4));
+        Ui.margins(title, 0, Ui.dp(this, series ? 6 : 9), 0, 0);
+        subtitle = Ui.text(this, "", series ? 19 : 21, series ? Ui.SOFT : Ui.TEXT, Ui.heavy(this));
+        subtitle.setSingleLine(true);
+        subtitle.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(subtitle, Ui.lp(Ui.MATCH, Ui.WRAP));
+        Ui.margins(subtitle, 0, Ui.dp(this, 3), 0, 0);
+        showTitle(name);
+        meta = Ui.text(this, "", 12.8f, Ui.SOFT, Ui.BOLD);
+        meta.setSingleLine(true);
+        meta.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(meta, Ui.lp(Ui.MATCH, Ui.dp(this, 18)));
+        Ui.margins(meta, 0, Ui.dp(this, series ? 9 : 13), 0, 0);
+        plot = Ui.text(this, "", series ? 12.8f : 13.5f, Ui.SOFT, Ui.MEDIUM);
+        plot.setMaxLines(series ? 3 : 5);
         plot.setEllipsize(TextUtils.TruncateAt.END);
-        plot.setLineSpacing(Ui.dp(this, 3), 1.12f);
-        col.addView(plot, Ui.lp(Math.min(Ui.dp(this, 600), getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 96)), Ui.WRAP));
-        Ui.margins(plot, 0, Ui.dp(this, 7), 0, 0);
-        cast = Ui.text(this, "", 13, Ui.MUTED, Ui.MEDIUM);
-        cast.setSingleLine(true);
-        cast.setEllipsize(TextUtils.TruncateAt.END);
-        col.addView(cast, Ui.lp(Ui.MATCH, Ui.WRAP));
-        Ui.margins(cast, 0, Ui.dp(this, 5), 0, 0);
+        plot.setLineSpacing(0, series ? 1.28f : 1.36f);
+        col.addView(plot, Ui.lp(Ui.dp(this, 450), Ui.WRAP));
+        Ui.margins(plot, 0, Ui.dp(this, series ? 7 : 10), 0, 0);
 
         buttons = Ui.row(this);
-        playBtn = Ui.button(this, "▶  Assistir", true);
-        listBtn = Ui.button(this, "", false);
-        trailerBtn = Ui.button(this, "Trailer", false);
+        buttons.setClipChildren(false);
+        playBtn = Ui.pill(this, "▶  Assistir", true);
+        listBtn = Ui.pill(this, "", false);
+        trailerBtn = Ui.pill(this, "Trailer", false);
         trailerBtn.setVisibility(View.GONE);
         buttons.addView(playBtn);
         buttons.addView(listBtn);
         buttons.addView(trailerBtn);
         col.addView(buttons);
-        Ui.margins(buttons, 0, Ui.dp(this, series ? 10 : 18), 0, 0);
+        Ui.margins(buttons, -Ui.dp(this, Ui.RING), Ui.dp(this, series ? 6 : 14), 0, 0);
         updateListLabel();
         listBtn.setOnClickListener(v -> {
             boolean on = Store.toggleFavorite(this, asItem());
@@ -152,26 +168,31 @@ public class DetailActivity extends Activity {
         col.addView(error);
         Ui.margins(error, 0, Ui.dp(this, 14), 0, 0);
         progress = new ProgressBar(this);
-        root.addView(progress, Ui.flp(Ui.dp(this, 40), Ui.dp(this, 40), Gravity.CENTER));
+        FrameLayout.LayoutParams wait = Ui.flp(Ui.dp(this, 34), Ui.dp(this, 34), Gravity.BOTTOM | Gravity.START);
+        wait.setMargins(Ui.dp(this, 42), 0, 0, Ui.dp(this, series ? 100 : 60));
+        root.addView(progress, wait);
 
         // Série: temporadas + episódios.
         LinearLayout area = Ui.column(this);
+        area.setClipChildren(false);
         seriesArea = area;
         seriesArea.setVisibility(View.GONE);
         seasons = new TvRecyclerView(this);
         seasons.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
         seasons.setAdapter(seasonAdapter);
-        area.addView(seasons, Ui.lp(Ui.MATCH, Ui.dp(this, 36)));
+        seasons.setClipToPadding(false);
+        seasons.setPadding(Ui.dp(this, 4), Ui.dp(this, 3), Ui.dp(this, 16), Ui.dp(this, 3));
+        area.addView(seasons, Ui.lp(Ui.MATCH, Ui.dp(this, 38)));
         episodes = new TvRecyclerView(this);
         episodes.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
         episodes.setClipToPadding(false);
         episodes.setClipChildren(false);
-        episodes.setPadding(Ui.dp(this, 4), Ui.dp(this, 5), Ui.dp(this, 16), Ui.dp(this, 6));
+        episodes.setPadding(Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 6));
         episodes.setAdapter(epAdapter);
         area.addView(episodes, Ui.lp(Ui.MATCH, 0, 1f));
-        LinearLayout.LayoutParams ap = Ui.lp(Ui.MATCH, 0, 1f);
-        ap.topMargin = Ui.dp(this, 9);
-        col.addView(area, ap);
+        FrameLayout.LayoutParams ap = Ui.flp(Ui.MATCH, Ui.dp(this, 214), Gravity.BOTTOM);
+        ap.setMargins(Ui.dp(this, 38), 0, 0, Ui.dp(this, 12));
+        root.addView(area, ap);
 
         setContentView(root);
         float d = getResources().getDisplayMetrics().density;
@@ -180,6 +201,17 @@ public class DetailActivity extends Activity {
         if (collection) { bindCollection(); return; }
         updatePlayLabel();
         load();
+    }
+
+    /** "Demon Slayer: Kimetsu no Yaiba" → título grande e subtítulo; o tamanho acompanha o texto. */
+    private void showTitle(String full) {
+        boolean series = !"movie".equals(type);
+        String[] t = collection ? new String[]{full == null ? "" : full, ""} : Titles.split(full);
+        title.setText(t[0]);
+        int n = t[0].length();
+        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ui.dp(this, n > 34 ? (series ? 26 : 28) : n > 20 ? (series ? 32 : 35) : (series ? 42 : 45)));
+        subtitle.setText(t[1]);
+        subtitle.setVisibility(t[1].isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private Item asItem() {
@@ -216,8 +248,7 @@ public class DetailActivity extends Activity {
         seasonKeys.add("1");
         seasons.setVisibility(View.GONE);
         kicker.setText(("Coletânea · " + films.size() + " filmes").toUpperCase(Locale.ROOT));
-        badges.removeAllViews();
-        if (from > 0) badges.addView(Ui.badge(this, from == to ? String.valueOf(from) : from + " – " + to, false));
+        meta.setText(from == 0 ? "" : from == to ? String.valueOf(from) : from + " – " + to);
         plot.setText("Todos os filmes de " + name + " em ordem de lançamento.");
         seriesArea.setVisibility(View.VISIBLE);
         playBtn.setVisibility(View.VISIBLE);
@@ -230,7 +261,7 @@ public class DetailActivity extends Activity {
         return k >= 0 && k < films.size() ? Store.progress(this, "movie", films.get(k).id) : null;
     }
 
-    private void updateListLabel() { listBtn.setText(Store.isFavorite(this, type, id) ? "✓  Na minha lista" : "+  Minha lista"); }
+    private void updateListLabel() { listBtn.setText(Store.isFavorite(this, type, id) ? "✓  Minha lista" : "+  Minha lista"); }
 
     private void updatePlayLabel() {
         if (!"movie".equals(type)) return;
@@ -273,28 +304,32 @@ public class DetailActivity extends Activity {
             String e = Hero.s(md, "container_extension");
             if (!e.isEmpty()) ext = e;
         }
-        if (!t.isEmpty()) { name = t; title.setText(t.toUpperCase(Locale.ROOT)); }
+        // O nome da ficha costuma vir sem a marca "(L)": o selo LEGENDADO fica com o nome do catálogo.
+        if (!t.isEmpty()) { if (Titles.subtitled(t)) subtitledTag.setVisibility(View.VISIBLE); name = t; showTitle(t); }
         String genre = Hero.s(info, "genre", "genres");
         seriesGenreMask = Catalog.genreMask(genre);
-        String firstGenre = genre.split("[,/]")[0].trim();
-        badges.removeAllViews();
+        List<String> facts = new ArrayList<>();
         String year = Hero.s(info, "releasedate", "releaseDate", "year");
-        if (year.length() >= 4) badges.addView(Ui.badge(this, year.substring(0, 4), false));
-        String r = Hero.rating(Hero.s(info, "rating"));
-        if (r != null) badges.addView(Ui.badge(this, "★ " + r, false));
+        if (year.length() >= 4) facts.add(year.substring(0, 4));
+        else {
+            Item named = new Item();
+            named.name = getIntent().getStringExtra("name");
+            int y = named.name == null ? 0 : Catalog.year(named);
+            if (y > 0) facts.add(String.valueOf(y));
+        }
+        String r = Titles.stars(Hero.s(info, "rating"));
+        if (r != null) facts.add(r);
         String dur = Hero.duration(info);
-        if (dur != null && "movie".equals(type)) badges.addView(Ui.badge(this, dur, false));
-        if (name != null && name.matches("(?i).*\\b(4k|uhd)\\b.*")) badges.addView(Ui.badge(this, "4K", true));
+        if (dur != null && "movie".equals(type)) facts.add(dur);
+        String genres = Titles.genres(genre);
+        if (!genres.isEmpty()) facts.add(genres);
+        if (name != null && name.matches("(?i).*\\b(4k|uhd)\\b.*")) facts.add("4K");
         String age = Hero.s(info, "age", "mpaa_rating", "certification");
-        if (!age.isEmpty() && age.length() <= 5) badges.addView(Ui.badge(this, age, false));
-        if ("series".equals(type) && !firstGenre.isEmpty() && firstGenre.length() <= 32)
-            badges.addView(Ui.badge(this, firstGenre, false));
+        if (!age.isEmpty() && age.length() <= 5) facts.add(age);
+        meta.setText(TextUtils.join("  ·  ", facts));
         String synopsis = Hero.s(info, "plot", "overview", "description", "synopsis");
         plot.setText(synopsis);
         plot.setVisibility(synopsis.isEmpty() ? View.GONE : View.VISIBLE);
-        String actors = Hero.s(info, "cast", "actors");
-        cast.setText(actors.isEmpty() ? "" : "Com " + actors);
-        cast.setVisibility(actors.isEmpty() || (compact && "series".equals(type)) ? View.GONE : View.VISIBLE);
         String bd = Hero.backdropOf(info);
         if (bd == null) bd = Hero.s(info, "movie_image", "cover");
         float d = getResources().getDisplayMetrics().density;
@@ -304,8 +339,73 @@ public class DetailActivity extends Activity {
         trailer = Hero.s(info, "youtube_trailer", "trailer");
         trailerBtn.setVisibility(trailer.isEmpty() ? View.GONE : View.VISIBLE);
         if ("series".equals(type)) bindSeries(j);
-        else kicker.setText(("Filme" + (firstGenre.isEmpty() ? "" : " · " + firstGenre)).toUpperCase(Locale.ROOT));
+        else findFranchise(genre);
         playIfRequested();
+    }
+
+    /**
+     * "Da mesma franquia": procura no catálogo do cliente a série ligada a este filme. O card só
+     * aparece quando ela existe; a busca e a ficha da série rodam fora da tela.
+     */
+    private void findFranchise(String genre) {
+        if (franchise != null) return;
+        final String movie = getIntent().getStringExtra("name") == null ? name : getIntent().getStringExtra("name");
+        new Thread(() -> {
+            try {
+                Titles.Match match = Titles.franchise(movie, Catalog.load("series"));
+                if (match == null) return;
+                JSONObject data = Api.info("series", match.series.id), info = data.optJSONObject("info");
+                if (!Titles.fits(movie, genre, match, Hero.s(info, "genre", "genres"))) return;
+                JSONObject seasonsMap = data.optJSONObject("episodes");
+                int count = 0;
+                if (seasonsMap != null) for (Iterator<String> k = seasonsMap.keys(); k.hasNext(); ) {
+                    String key = k.next();
+                    JSONArray list = seasonsMap.optJSONArray(key);
+                    if (!"0".equals(key) && list != null && list.length() > 0) count++;
+                }
+                final int total = count;
+                final String art = info == null ? null : Hero.backdropOf(info);
+                runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) showFranchise(match.series, total, art); });
+            } catch (Api.ApiException ignored) { /* sem recomendação: a ficha segue completa */ }
+        }).start();
+    }
+
+    private void showFranchise(Item series, int count, String art) {
+        LinearLayout card = Ui.row(this);
+        float r = Ui.dp(this, 13.5f);
+        int ring = Ui.dp(this, 2.2f);
+        card.setBackground(Ui.states(Ui.round(0xFF1F1B3D, r, Ui.TEXT, ring), null, Ui.round(Ui.PANEL, r)));
+        card.setPadding(Ui.dp(this, 10.5f), Ui.dp(this, 10.5f), Ui.dp(this, 15), Ui.dp(this, 10.5f));
+        card.setFocusable(true);
+        card.setClickable(true);
+        ImageView thumb = new ImageView(this);
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumb.setBackground(Ui.round(Ui.SURFACE2, Ui.dp(this, 7.5f)));
+        thumb.setClipToOutline(true);
+        card.addView(thumb, Ui.lp(Ui.dp(this, 120), Ui.dp(this, 67.5f)));
+        LinearLayout text = Ui.column(this);
+        TextView label = Ui.text(this, "DA MESMA FRANQUIA", 9.8f, Ui.CTA, Ui.heavy(this));
+        label.setLetterSpacing(0.1f);
+        text.addView(label);
+        TextView heading = Ui.text(this, Titles.display(series.name), 13.5f, Ui.TEXT, Ui.heavy(this));
+        heading.setSingleLine(true);
+        heading.setEllipsize(TextUtils.TruncateAt.END);
+        text.addView(heading);
+        Ui.margins(heading, 0, Ui.dp(this, 5), 0, Ui.dp(this, 5));
+        String detail = "Série" + (count > 0 ? " · " + count + (count == 1 ? " temporada" : " temporadas") : "");
+        text.addView(Ui.text(this, detail, 11.2f, 0xFFB7B2D0, Ui.MEDIUM));
+        card.addView(text, Ui.lp(0, Ui.WRAP, 1f));
+        Ui.margins(text, Ui.dp(this, 15), 0, Ui.dp(this, 10), 0);
+        card.addView(Ui.text(this, "›", 21, 0xFFB7B2D0, Ui.MEDIUM));
+        card.setContentDescription("Da mesma franquia: " + Titles.display(series.name) + ", " + detail);
+        FrameLayout.LayoutParams at = Ui.flp(Ui.dp(this, 420), Ui.WRAP, Gravity.BOTTOM | Gravity.START);
+        at.setMargins(Ui.dp(this, 42), 0, 0, Ui.dp(this, 36));
+        root.addView(card, at);
+        franchise = card;
+        ImageLoader.load(thumb, art == null || art.isEmpty() ? series.image : art, Ui.dp(this, 160), R.drawable.placeholder_poster);
+        card.setOnClickListener(v -> Nav.detail(this, series));
+        card.setAlpha(0f);
+        card.animate().alpha(1f).setDuration(220).start();
     }
 
     private void playIfRequested() {
@@ -396,6 +496,14 @@ public class DetailActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
+        if (event.getAction() == KeyEvent.ACTION_DOWN && franchise != null) {
+            View at = getCurrentFocus();
+            if (key == KeyEvent.KEYCODE_DPAD_DOWN && HomeActivity.isInside(at, buttons)) { franchise.requestFocus(); return true; }
+            if (at == franchise && key != KeyEvent.KEYCODE_BACK) {
+                if (key == KeyEvent.KEYCODE_DPAD_UP) { playBtn.requestFocus(); return true; }
+                if (key == KeyEvent.KEYCODE_DPAD_DOWN || key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
+            }
+        }
         if (event.getAction() == KeyEvent.ACTION_DOWN && currentSeason >= 0
                 && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)) {
             View focus = getCurrentFocus();
@@ -466,7 +574,7 @@ public class DetailActivity extends Activity {
         String s = seasonKeys.get(at[0]);
         JSONObject ep = episodeAt(at);
         String n = ep == null ? "" : ep.optString("episode_num", "");
-        return ("0".equals(s) ? "Especial" : "T" + s) + (n.isEmpty() ? "" : ":E" + n);
+        return ("0".equals(s) ? "Especial" : "T" + s) + (n.isEmpty() ? "" : " · E" + n);
     }
 
     private int[] locate(String episodeId) {
@@ -528,7 +636,7 @@ public class DetailActivity extends Activity {
                 if (s == currentSeason && eIndex == pos) selected = q.size();
                 String eid = e.optString("id");
                 String num = e.optString("episode_num", "");
-                String et = Hero.s(e, "title");
+                String et = epTitle(e);
                 String sub = ("0".equals(season) ? "Especial" : "T" + season) + (num.isEmpty() ? "" : " · E" + num);
                 String ce = Hero.s(e, "container_extension");
                 PlayQueue.Entry entry = new PlayQueue.Entry("series", eid, ce.isEmpty() ? "mp4" : ce, et.isEmpty() ? name : et, name + " · " + sub);
@@ -565,6 +673,11 @@ public class DetailActivity extends Activity {
         return r == null ? "Toque OK para assistir." : "★ " + r + "  ·  Toque OK para assistir.";
     }
 
+    /** "Dark 2017 - S01E03 - Passado e presente" → "Passado e presente"; vazio quando a origem não dá nome. */
+    static String epTitle(JSONObject e) {
+        return Hero.s(e, "title").replaceFirst("(?i)^.*?\\bS\\d+\\s*E\\d+\\s*[-–:]?\\s*", "").trim();
+    }
+
     static String epThumb(JSONObject e) {
         String t = Hero.s(e.optJSONObject("info"), "movie_image", "cover_big", "still_path", "thumbnail");
         if (t.isEmpty()) t = Hero.s(e, "movie_image", "cover", "still_path");
@@ -589,9 +702,24 @@ public class DetailActivity extends Activity {
 
         @NonNull @Override
         public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            TextView chip = Ui.chip(DetailActivity.this, "");
+            Activity c = DetailActivity.this;
+            TextView chip = Ui.text(c, "", 12, Ui.SOFT, Ui.heavy(c));
+            float r = Ui.dp(c, 16);
+            int ring = Ui.dp(c, 2.2f);
+            android.graphics.drawable.StateListDrawable look = new android.graphics.drawable.StateListDrawable();
+            look.addState(new int[]{android.R.attr.state_focused, android.R.attr.state_activated}, Ui.round(Ui.TEXT, r, Ui.CTA, ring));
+            look.addState(new int[]{android.R.attr.state_focused}, Ui.round(0xFF2C2752, r, Ui.CTA, ring));
+            look.addState(new int[]{android.R.attr.state_activated}, Ui.round(Ui.TEXT, r));
+            look.addState(new int[]{}, Ui.round(0xFF1B1834, r));
+            chip.setBackground(look);
+            chip.setTextColor(new android.content.res.ColorStateList(new int[][]{{android.R.attr.state_activated}, {}}, new int[]{Ui.STAGE, Ui.SOFT}));
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(Ui.dp(c, 13.5f), 0, Ui.dp(c, 13.5f), 0);
+            chip.setFocusable(true);
+            chip.setClickable(true);
+            chip.setSingleLine(true);
             RecyclerView.LayoutParams size = new RecyclerView.LayoutParams(Ui.WRAP, Ui.MATCH);
-            size.rightMargin = Ui.dp(DetailActivity.this, 8);
+            size.rightMargin = Ui.dp(c, 6);
             chip.setLayoutParams(size);
             VH holder = new VH(chip);
             chip.setOnClickListener(view -> {
@@ -609,7 +737,7 @@ public class DetailActivity extends Activity {
             String label = "0".equals(season) ? "Especiais" : "Temporada " + season;
             JSONArray entries = episodesBySeason.optJSONArray(season);
             int size = entries == null ? 0 : entries.length();
-            holder.chip.setText(label + "  ·  " + size + " ep.");
+            holder.chip.setText(label);
             holder.chip.setActivated(position == currentSeason);
             holder.chip.setContentDescription(label + ", " + size + (size == 1 ? " episódio" : " episódios"));
         }
@@ -634,12 +762,12 @@ public class DetailActivity extends Activity {
         public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             Activity c = DetailActivity.this;
             LinearLayout card = Ui.column(c);
-            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(Ui.dp(c, compact ? 210 : 234), Ui.MATCH);
-            lp.rightMargin = Ui.dp(c, 14);
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(Ui.dp(c, 276), Ui.MATCH);
+            lp.rightMargin = Ui.dp(c, 15);
             card.setLayoutParams(lp);
-            float r = Ui.dp(c, 11);
-            card.setBackground(Ui.states(Ui.round(0xFF221D45, r, Ui.GOLD, Ui.dp(c, 3)), null, Ui.round(Ui.SURFACE, r, Ui.STROKE, Ui.dp(c, 1))));
-            int p = Ui.dp(c, 3);
+            float r = Ui.dp(c, 12);
+            card.setBackground(Ui.states(Ui.round(0xFF1F1B3D, r, Ui.TEXT, Ui.dp(c, 2.5f)), null, Ui.round(Ui.PANEL, r)));
+            int p = Ui.dp(c, 2.5f);
             card.setPadding(p, p, p, p);
             card.setFocusable(true);
             card.setClickable(true);
@@ -665,14 +793,14 @@ public class DetailActivity extends Activity {
             card.addView(top, Ui.lp(Ui.MATCH, 0, 1f));
 
             LinearLayout body = Ui.column(c);
-            body.setPadding(Ui.dp(c, 10), Ui.dp(c, 6), Ui.dp(c, 10), Ui.dp(c, 6));
-            TextView state = Ui.text(c, "", 11, Ui.PURPLE, Ui.BOLD);
-            state.setLetterSpacing(0.08f);
-            TextView name = Ui.text(c, "", 15, Ui.TEXT, Ui.BOLD);
+            body.setPadding(Ui.dp(c, 11), Ui.dp(c, 7), Ui.dp(c, 11), Ui.dp(c, 9));
+            TextView state = Ui.text(c, "", 9.8f, Ui.CTA, Ui.heavy(c));
+            state.setLetterSpacing(0.1f);
+            TextView name = Ui.text(c, "", 14.2f, Ui.TEXT, Ui.heavy(c));
             name.setSingleLine(true);
             name.setEllipsize(TextUtils.TruncateAt.END);
-            TextView desc = Ui.text(c, "", 12, Ui.MUTED, Ui.MEDIUM);
-            desc.setMaxLines(compact ? 2 : 3);
+            TextView desc = Ui.text(c, "", 10.6f, 0xFFB7B2D0, Ui.MEDIUM);
+            desc.setLines(2);
             desc.setEllipsize(TextUtils.TruncateAt.END);
             desc.setLineSpacing(Ui.dp(c, 2), 1f);
             body.addView(state);
@@ -698,19 +826,19 @@ public class DetailActivity extends Activity {
         public void onBindViewHolder(@NonNull VH h, int position) {
             JSONObject e = items.get(position);
             String num = e.optString("episode_num", String.valueOf(position + 1));
-            String et = Hero.s(e, "title");
+            String et = epTitle(e);
             h.name.setText(et.isEmpty() ? "Episódio " + num : et);
             String plotText = epPlot(e);
-            h.desc.setText(plotText.isEmpty() ? "Sinopse não informada pela origem." : plotText);
+            h.desc.setText(plotText);
             Store.Progress pr = Store.progress(DetailActivity.this, collection ? "movie" : "series", e.optString("id"));
             String d = pr != null && pr.dur > 0 ? Hero.formatDuration(Math.max(1, pr.dur / 1000)) : epDuration(e);
             h.dur.setText(d == null ? "" : d);
             h.dur.setVisibility(d == null ? View.GONE : View.VISIBLE);
-            String ep = collection ? "FILME " + num + yearSuffix(position) : "E" + (num.length() == 1 ? "0" + num : num);
+            String ep = (collection ? "FILME " : "EPISÓDIO ") + num + (collection ? yearSuffix(position) : "");
             if (collection && plotText.isEmpty()) h.desc.setText(filmLine(position));
             if (pr != null && pr.finished()) { h.state.setText(ep + " · ASSISTIDO"); h.state.setTextColor(Ui.MUTED); }
             else if (pr != null && pr.pos > 30000) { h.state.setText(ep + " · CONTINUAR"); h.state.setTextColor(Ui.GOLD); }
-            else { h.state.setText(ep); h.state.setTextColor(Ui.PURPLE); }
+            else { h.state.setText(ep); h.state.setTextColor(Ui.CTA); }
             float frac = pr == null ? 0f : (pr.finished() ? 1f : pr.fraction());
             h.track.setVisibility(frac > 0f ? View.VISIBLE : View.GONE);
             h.track.post(() -> {

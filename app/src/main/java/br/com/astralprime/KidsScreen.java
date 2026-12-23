@@ -66,7 +66,7 @@ public class KidsScreen implements Screen {
         root.addView(new StarSky(a), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         LinearLayout col = Ui.column(a);
-        col.setPadding(Ui.dp(a, 28), Ui.dp(a, 14), 0, 0);
+        col.setPadding(a.sideInset() - Ui.dp(a, 4), a.menuInset(), 0, 0);
         LinearLayout head = Ui.row(a);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(Ui.text(a, "Astral", 26, Ui.TEXT, fun));
@@ -80,6 +80,7 @@ public class KidsScreen implements Screen {
         rows.setFitPosters(true);
         rows.setTheme(PlatformTheme.KIDS);
         rows.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 28));
+        rows.setTopExit(a::focusMenu);
         rows.setListener(new Rows.Listener() {
             @Override public void onFocus(Item item) { }
             @Override public void onClick(Item item, List<Item> row, int index) { Nav.open(a, item, row, index); }

@@ -112,7 +112,7 @@ public class AccountScreen implements Screen {
         renewalWorker.allowCoreThreadTimeOut(true);
         root = Ui.row(a);
         root.setGravity(Gravity.TOP);
-        root.setPadding(Ui.dp(a, 18), Ui.dp(a, 26), Ui.dp(a, 24), Ui.dp(a, 18));
+        root.setPadding(Ui.dp(a, 34), Ui.dp(a, 72), Ui.dp(a, 30), Ui.dp(a, 16));
         root.setBackground(Ui.fade(GradientDrawable.Orientation.TL_BR, 0xFF111025, 0xFF1D1640, Ui.BG));
 
         menu = Ui.column(a);
@@ -886,6 +886,7 @@ public class AccountScreen implements Screen {
         if (plansOnly) return;
         plansOnly = true;
         menu.setVisibility(View.GONE);
+        root.setPadding(Ui.dp(a, 34), Ui.dp(a, 26), Ui.dp(a, 30), Ui.dp(a, 16));
         Ui.margins(content, 0, 0, 0, 0);
         paymentHeading.setText("Escolha um plano para reativar");
         renewalExit.setVisibility(View.VISIBLE);

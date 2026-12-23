@@ -136,8 +136,8 @@ public class Rows extends RecyclerView {
         if (fitRows <= 0 || h <= 0) return;
         Context c = getContext();
         int perRow = (h - getPaddingTop() - getPaddingBottom()) / fitRows;
-        // Por prateleira: título (~30) + respiro do título (8) + margem da lista (12) + folga do zoom (24).
-        int card = Math.max(Ui.dp(c, 92), Math.min(Ui.dp(c, 150), perRow - Ui.dp(c, 74)));
+        // Por prateleira: título (~28) + margem da lista (6) + sobra do número abaixo da capa (20).
+        int card = Math.max(Ui.dp(c, 92), Math.min(Ui.dp(c, 162), perRow - Ui.dp(c, 54)));
         if (card == fitCardHeight && perRow == fitRowHeight) return;
         fitCardHeight = card;
         fitRowHeight = perRow;
@@ -285,7 +285,8 @@ public class Rows extends RecyclerView {
             lg.setAdjustViewBounds(true);
             head.addView(lg, Ui.lp(Ui.WRAP, Ui.dp(c, 20)));
             Ui.margins(lg, 0, 0, Ui.dp(c, 10), 0);
-            TextView t = Ui.display(c, "", 17);
+            TextView t = Ui.heading(c, "", 16.5f);
+            t.setLetterSpacing(0f);
             t.setSingleLine(true);
             head.setGravity(Gravity.BOTTOM);
             head.addView(t);
@@ -299,7 +300,7 @@ public class Rows extends RecyclerView {
             l.setAllowVerticalExit(true);
             l.setClipToPadding(false);
             l.setClipChildren(false);
-            l.setPadding(Ui.dp(c, 4), Ui.dp(c, 6), Ui.dp(c, 40), Ui.dp(c, 6));
+            l.setPadding(Ui.dp(c, 4), Ui.dp(c, 6), Ui.dp(c, 40), Ui.dp(c, fitRowHeight > 0 ? 20 : 6));
             v.addView(l, Ui.lp(Ui.MATCH, Ui.WRAP));
             RowVH vh = new RowVH(v, t, n, lg, l);
             l.setAdapter(vh.cards);
@@ -309,13 +310,12 @@ public class Rows extends RecyclerView {
         @Override
         public void onBindViewHolder(@NonNull RowVH h, int position) {
             Row r = rows.get(position);
-            h.title.setText(theme.upper ? r.title.toUpperCase(java.util.Locale.ROOT) : r.title);
-            h.title.setTypeface(theme.titleFace);
-            h.title.setTextSize(theme.isDefault() ? 17 : 21);
+            h.title.setText(r.title);
+            if (theme == PlatformTheme.KIDS) h.title.setTypeface(theme.titleFace);
             h.note.setVisibility(r.note == null ? View.GONE : View.VISIBLE);
             h.note.setText(r.note == null ? "" : r.note);
             h.note.setTextColor(theme.isDefault() ? Ui.MUTED : 0xB3FFFFFF);
-            h.title.setTextColor(r.ranked && theme.isDefault() ? Ui.GOLD : theme.title);
+            h.title.setTextColor(theme.title);
             h.logo.setVisibility(r.logo == null ? View.GONE : View.VISIBLE);
             if (r.logo != null) ImageLoader.load(h.logo, r.logo, Ui.dp(h.itemView.getContext(), 100), android.R.color.transparent, true);
             h.cards.bind(r, position);
@@ -356,41 +356,43 @@ public class Rows extends RecyclerView {
 
         class VH extends ViewHolder {
             final ImageView image, badge;
-            final TextView label, rank;
+            final TextView label;
+            final Ui.RankView rank;
             final View bar;
             final FrameLayout barTrack;
-            VH(FrameLayout v, ImageView i, TextView l, FrameLayout track, View b, ImageView bd, TextView rk) { super(v); image = i; label = l; barTrack = track; bar = b; badge = bd; rank = rk; }
+            VH(FrameLayout v, ImageView i, TextView l, FrameLayout track, View b, ImageView bd, Ui.RankView rk) { super(v); image = i; label = l; barTrack = track; bar = b; badge = bd; rank = rk; }
         }
 
-        @Override public int getItemViewType(int position) { return row != null && row.wide ? 1 : row != null && row.ranked ? 3 : 2; }
+        @Override public int getItemViewType(int position) { if (row == null || !row.wide && !row.ranked) return 2;
+            if (row.wide) return 1;
+            Item it = row.items.get(position);
+            return (it.rank > 0 ? it.rank : position + 1) > 9 ? 4 : 3;
+        }
 
         @NonNull @Override
         public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             Context c = parent.getContext();
-            boolean wide = viewType == 1, ranked = viewType == 3;
+            boolean wide = viewType == 1, ranked = viewType >= 3;
             float sc = wide ? 1f : compact ? 0.78f : theme.scale;
             int w = Ui.dp(c, (wide ? 176 : 118) * sc), h = Ui.dp(c, (wide ? 100 : 177) * sc);
-            float fit = 1f;
-            if (fitCardHeight > 0 && !wide) { fit = fitCardHeight / (float) h; h = fitCardHeight; w = Math.round(h * 2f / 3f); }
+            if (fitCardHeight > 0 && !wide) { h = fitCardHeight; w = Math.round(h * 2f / 3f); }
             FrameLayout outer = null;
-            TextView rank = null;
+            Ui.RankView rank = null;
             float r = Ui.dp(c, theme.radiusDp);
             if (ranked) {
                 // Top 10: número vazado à esquerda e o pôster por cima da borda dele.
                 outer = new FrameLayout(c);
-                RecyclerView.LayoutParams op = new RecyclerView.LayoutParams(w + Math.round(Ui.dp(c, compact ? 27 : 62) * fit), h);
-                op.rightMargin = Ui.dp(c, 8);
+                boolean two = viewType == 4; // o "10" precisa de mais espaço
+                RecyclerView.LayoutParams op = new RecyclerView.LayoutParams(Math.round(h * (two ? 1.5f : 1.056f)), h);
+                op.rightMargin = Ui.dp(c, 6);
                 outer.setLayoutParams(op);
                 outer.setFocusable(true);
                 outer.setClickable(true);
                 outer.setClipChildren(false);
-                rank = new Ui.OutlineText(c, theme.rankStroke, theme.isDefault() ? Ui.BG : theme.rankFill);
-                rank.setTypeface(Ui.DISPLAY);
-                rank.setTextSize((compact ? 62 : 118) * sc * fit);
-                rank.setIncludeFontPadding(false);
-                rank.setGravity(Gravity.BOTTOM | Gravity.START);
-                rank.setLetterSpacing(-0.08f);
-                outer.addView(rank, Ui.flp(Ui.WRAP, Ui.MATCH, Gravity.START | Gravity.BOTTOM));
+                rank = new Ui.RankView(c, h, theme.rankStroke, theme.isDefault() ? Ui.STAGE : theme.rankFill);
+                FrameLayout.LayoutParams rp = Ui.flp(Math.round(h * 1.4f), Math.round(h * 1.1f), Gravity.TOP | Gravity.END);
+                rp.rightMargin = Math.round(h * .537f);
+                outer.addView(rank, rp);
             }
             FrameLayout card = new FrameLayout(c);
             if (ranked) {
@@ -405,14 +407,13 @@ public class Rows extends RecyclerView {
             }
             int cardBg = theme.isDefault() ? Ui.SURFACE2 : 0xFF202026;
             int ring = theme.isDefault() ? Ui.GOLD : theme.accent;
-            card.setBackground(Ui.states(Ui.round(cardBg, r, ring, Ui.dp(c, 3)), null,
-                    theme.isDefault() ? Ui.round(cardBg, r, Ui.STROKE, Ui.dp(c, 1)) : Ui.round(cardBg, r)));
-            int pad = Ui.dp(c, 3);
-            card.setPadding(pad, pad, pad, pad);
+            card.setBackground(Ui.round(cardBg, r));
+            // Capa de ponta a ponta; o contorno do foco é desenhado por cima dela.
+            android.graphics.drawable.Drawable focusRing = Ui.round(0x00000000, r, ring, Ui.dp(c, 3));
             card.setClipToOutline(true);
 
             ImageView img = new ImageView(c);
-            img.setScaleType(wide || fitPosters ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
+            img.setScaleType(wide ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
             int ip = wide ? Ui.dp(c, 16) : 0;
             img.setPadding(ip, ip, ip, Ui.dp(c, wide ? 26 : 0));
             card.addView(img, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.CENTER));
@@ -448,7 +449,8 @@ public class Rows extends RecyclerView {
                 float size = has ? (fitPosters ? 1.035f : 1.08f) : 1f;
                 view.animate().scaleX(size).scaleY(size).setDuration(120).start();
                 view.setTranslationZ(has ? 12f : 0f);
-                if (vh.rank instanceof Ui.OutlineText) ((Ui.OutlineText) vh.rank).setStroke(has ? theme.accent : theme.rankStroke);
+                card.setForeground(has ? focusRing : null);
+                if (vh.rank != null) vh.rank.setStroke(has ? theme.accent : theme.rankStroke);
                 int p = vh.getBindingAdapterPosition();
                 if (!has || p == NO_POSITION || row == null) return;
                 memory.put(rowIndex, p);

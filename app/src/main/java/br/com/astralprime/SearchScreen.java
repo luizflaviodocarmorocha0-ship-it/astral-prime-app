@@ -37,8 +37,8 @@ public class SearchScreen implements Screen {
         this.a = a;
         search.allowCoreThreadTimeOut(true);
         root = Ui.column(a);
-        root.setPadding(Ui.dp(a, 28), Ui.dp(a, 22), Ui.dp(a, 24), 0);
-        root.addView(Ui.display(a, "Buscar", 34));
+        root.setPadding(a.sideInset(), Ui.dp(a, 8), Ui.dp(a, 24), 0);
+        root.addView(Ui.heading(a, "Buscar", 26));
         field = new EditText(a);
         field.setHint("Nome do canal, filme ou série");
         field.setHintTextColor(Ui.MUTED);
@@ -60,6 +60,7 @@ public class SearchScreen implements Screen {
         rows.setFitPosters(true);
         rows.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 36));
         root.addView(rows, Ui.lp(Ui.MATCH, 0, 1f));
+        rows.setTopExit(() -> field.requestFocus());
         rows.setListener(new Rows.Listener() {
             @Override public void onFocus(Item it) { }
             @Override public void onClick(Item it, List<Item> row, int index) { Nav.open(a, it, row, index); }

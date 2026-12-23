@@ -22,9 +22,9 @@ public class BrowseScreen implements Screen {
 
     public static final String HOME = "home";
     /** Fração da altura em que as prateleiras do Início começam (o resto de cima é a capa). */
-    static final float HOME_SHELF_TOP = 0.53f;
+    static final float HOME_SHELF_TOP = 0.6f;
     /** Nas salas a capa desce um pouco para dar lugar aos chips das plataformas. */
-    static final float SALA_SHELF_TOP = 0.56f;
+    static final float SALA_SHELF_TOP = 0.6f;
 
     private final HomeActivity a;
     private final String mode; // home | movie | series
@@ -59,7 +59,7 @@ public class BrowseScreen implements Screen {
         boolean home = HOME.equals(mode);
         root = Ui.column(a);
         root.setPadding(0, 0, 0, 0);
-        int inset = a.railInset() + Ui.dp(a, 22);
+        int inset = a.sideInset();
 
         chips = Ui.row(a);
         chipScroll = new HorizontalScrollView(a);
@@ -92,16 +92,18 @@ public class BrowseScreen implements Screen {
         LinearLayout overlay = Ui.column(a);
         overlay.addView(new View(a), Ui.lp(Ui.MATCH, 0, shelfTop));
         overlay.addView(rows, Ui.lp(Ui.MATCH, 0, 1f - shelfTop));
-        rows.setPadding(inset, Ui.dp(a, 4), 0, 0);
+        rows.setPadding(inset - Ui.dp(a, 4), 0, 0, 0);
         stage.addView(overlay, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.TOP));
         FrameLayout.LayoutParams chipsAt = Ui.flp(Ui.MATCH, Ui.WRAP, Gravity.TOP);
         chipsAt.leftMargin = inset - Ui.dp(a, 6);
-        chipsAt.topMargin = Ui.dp(a, 56);
+        chipsAt.topMargin = Ui.dp(a, 70);
         stage.addView(chipScroll, chipsAt);
-        rows.setTopExit(() -> home ? a.focusTrialAction() : focusActiveChip());
+        rows.setTopExit(() -> hero.focusActions() || focusActiveChip() || a.focusMenu());
+        hero.setUpExit(() -> focusActiveChip() || a.focusMenu());
         root.addView(stage, Ui.lp(Ui.MATCH, 0, 1f));
         rows.setListener(new Rows.Listener() {
             @Override public void onFocus(Item it) {
+                browsed = true;
                 hero.show(it, categoryName(it));
                 hero.setBadge(badgeOf(it));
             }
@@ -161,6 +163,10 @@ public class BrowseScreen implements Screen {
         chips.removeAllViews();
         addChip("Todos", null);
         for (Catalog.Platform p : Catalog.platformsIn(section)) addChip(p.label, p);
+        // Só "Todos" (origem sem categorias de plataforma): a faixa não ajuda em nada.
+        boolean useful = chips.getChildCount() > 1;
+        chipScroll.setVisibility(useful ? View.VISIBLE : View.GONE);
+        hero.setChips(useful);
     }
 
     private void addChip(String label, Catalog.Platform p) {
@@ -171,8 +177,9 @@ public class BrowseScreen implements Screen {
         c.setTag(p);
         c.setOnKeyListener((v, key, event) -> {
             if (event.getAction() != android.view.KeyEvent.ACTION_DOWN) return false;
+            if (key == android.view.KeyEvent.KEYCODE_DPAD_UP) return a.focusMenu();
             if (key != android.view.KeyEvent.KEYCODE_DPAD_DOWN || rows.rowCount() == 0) return false;
-            rows.focusCurrent();
+            if (!hero.focusActions()) rows.focusCurrent();
             return true;
         });
         chips.addView(c);
@@ -291,6 +298,7 @@ public class BrowseScreen implements Screen {
         for (Rows.Row row : list) if (!row.items.isEmpty()) { first = row.items.get(0); break; }
         hero.setVisibility(first == null ? View.INVISIBLE : View.VISIBLE);
         if (first != null) { hero.show(first, categoryName(first)); hero.setBadge(badgeOf(first)); }
+        takePendingFocus();
     }
 
     private static List<Item> preview(List<Item> items) {
@@ -484,11 +492,13 @@ public class BrowseScreen implements Screen {
         boolean firstLoad = rows.rowCount() == 0;
         progress.setVisibility(View.GONE);
         rows.updateHome(list);
-        if (firstLoad || !rows.hasFocus()) {
+        // Com o foco nos botões, o destaque só troca enquanto a pessoa ainda não escolheu um título.
+        if (firstLoad || !rows.hasFocus() && (!hero.hasFocus() || !browsed)) {
             Item featured = list.get(0).items.get(0);
             hero.show(featured, categoryName(featured));
             hero.setBadge(badgeOf(featured));
         }
+        takePendingFocus();
     }
 
     private List<Rows.Row> vodHomeRows(String type) throws Api.ApiException {
@@ -554,13 +564,25 @@ public class BrowseScreen implements Screen {
 
     @Override
     public void focusDefault() {
+        if (rows.rowCount() > 0 && hero.focusActions()) return;
         if (rows.rowCount() > 0) rows.focusFirst();
-        else if (chips.getChildCount() > 0) chips.getChildAt(0).requestFocus();
+        else wantFocus = true; // catálogo ainda carregando: o foco entra quando o destaque aparecer
+    }
+
+    /** ▼ no menu: em Filmes e Séries passa primeiro pelas plataformas. */
+    @Override public void enter() { if (!focusActiveChip()) focusDefault(); }
+
+    private boolean wantFocus, browsed;
+    private void takePendingFocus() {
+        if (!wantFocus || rows.rowCount() == 0) return;
+        wantFocus = false;
+        root.post(() -> { if (root.isShown() && a.menuOrNothingFocused()) focusDefault(); });
     }
 
     @Override
     public boolean onBack() {
         View f = a.getCurrentFocus();
+        if (f != null && HomeActivity.isInside(f, rows) && HOME.equals(mode)) return hero.focusActions();
         if (f != null && HomeActivity.isInside(f, rows) && chipScroll.getVisibility() == View.VISIBLE && chips.getChildCount() > 0) {
             for (int i = 0; i < chips.getChildCount(); i++) if (chips.getChildAt(i).isActivated()) { chips.getChildAt(i).requestFocus(); return true; }
             chips.getChildAt(0).requestFocus();
@@ -572,8 +594,9 @@ public class BrowseScreen implements Screen {
     @Override
     public void onResume() {
         // Atualiza "Continuar assistindo" e Minha lista ao voltar do player/detalhe.
+        hero.refresh();
         if (HOME.equals(mode)) { buildHome(); return; }
-        if (loaded && !rows.hasFocus()) showPlatform(platform);
+        if (loaded && !rows.hasFocus() && !hero.hasFocus()) showPlatform(platform);
     }
 
     @Override public void onDestroy() { token++; homeLoader.shutdownNow(); shelves.shutdownNow(); genreWorker.shutdownNow(); platformRows.clear(); hero.release(); }
