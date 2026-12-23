@@ -15,8 +15,8 @@ android {
         applicationId "br.com.astralprime"
         minSdk 22
         targetSdk 34
-        versionCode 50
-        versionName "4.8.0"
+        versionCode 51
+        versionName "4.8.1"
     }
 
     buildTypes {

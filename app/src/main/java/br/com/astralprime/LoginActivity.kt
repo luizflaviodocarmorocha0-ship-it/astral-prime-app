@@ -44,6 +44,9 @@ class LoginActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Api.init(this)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = ExitDialog.confirm(this@LoginActivity)
+        })
         val prefs = getSharedPreferences(Api.PREFS, MODE_PRIVATE)
         user = prefs.getString(Api.K_USER, "").orEmpty()
         val legacyPassword = prefs.getString(Api.K_PASS, "").orEmpty()

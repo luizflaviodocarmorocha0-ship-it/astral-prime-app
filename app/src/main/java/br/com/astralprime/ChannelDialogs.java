@@ -23,7 +23,7 @@ public final class ChannelDialogs {
 
     public interface OnPlay { void play(Item version); }
 
-    private static Dialog dialog(Activity a, View content, int widthDp, boolean full) {
+    static Dialog dialog(Activity a, View content, int widthDp, boolean full) {
         Dialog d = new Dialog(a, android.R.style.Theme_Translucent_NoTitleBar);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         FrameLayout scrim = new FrameLayout(a);
@@ -36,7 +36,7 @@ public final class ChannelDialogs {
         return d;
     }
 
-    private static LinearLayout panel(Activity a) {
+    static LinearLayout panel(Activity a) {
         LinearLayout panel = Ui.column(a);
         int p = Ui.dp(a, 22);
         panel.setPadding(p, p, p, Ui.dp(a, 18));

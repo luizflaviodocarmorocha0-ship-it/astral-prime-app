@@ -28,7 +28,6 @@ public class HomeActivity extends Activity {
     private FrameLayout content;
     private LinearLayout rail;
     private int current = -1;
-    private long lastBack;
     private boolean resumedOnce;
     private NumberZap zap;
     private int swallowUp = -1;
@@ -316,17 +315,14 @@ public class HomeActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (paymentOnly) { super.onBackPressed(); return; }
+        if (paymentOnly) { ExitDialog.confirm(this); return; }
         View f = getCurrentFocus();
         if (f != null && current >= 0 && isInside(f, content)) {
             if (screens[current].onBack()) return;
             railItems[current].requestFocus();
             return;
         }
-        long now = System.currentTimeMillis();
-        if (now - lastBack < 2500) { super.onBackPressed(); return; }
-        lastBack = now;
-        Toast.makeText(this, "Aperte voltar de novo para sair", Toast.LENGTH_SHORT).show();
+        ExitDialog.confirm(this);
     }
 
     /** Número digitado no controle: toca o canal com a lista da categoria dele para zapear. */
