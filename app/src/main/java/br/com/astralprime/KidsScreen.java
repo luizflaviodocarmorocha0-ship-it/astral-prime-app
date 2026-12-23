@@ -69,6 +69,7 @@ public class KidsScreen implements Screen {
         col.setPadding(a.sideInset() - Ui.dp(a, 4), a.menuInset(), 0, 0);
         LinearLayout head = Ui.row(a);
         head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(Ui.dp(a, 4), 0, 0, 0);
         head.addView(Ui.text(a, "Astral", 26, Ui.TEXT, fun));
         TextView brand = Ui.text(a, "Kids", 26, GOLD, fun);
         head.addView(brand);

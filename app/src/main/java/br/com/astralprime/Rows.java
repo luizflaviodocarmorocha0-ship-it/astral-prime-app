@@ -77,6 +77,11 @@ public class Rows extends RecyclerView {
         setAdapter(adapter);
     }
 
+    /** Sem prateleiras (busca sem resultado) não recebe foco: ele sumia da tela. */
+    @Override public void addFocusables(ArrayList<View> views, int direction, int focusableMode) {
+        if (!rows.isEmpty()) super.addFocusables(views, direction, focusableMode);
+    }
+
     static int compactArtworkWidth(Context context, boolean channel) {
         return Ui.dp(context, channel ? 120 : 94);
     }
