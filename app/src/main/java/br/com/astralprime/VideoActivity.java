@@ -255,6 +255,8 @@ public class VideoActivity extends Activity {
                     if (t != token || isFinishing()) return;
                     if (ex.code == 401) { Nav.login(this); return; }
                     if (ex.code != 403 && live && trySibling()) return;
+                    // Reconectando no meio do filme e o servidor ainda não voltou: tenta de novo no mesmo ponto.
+                    if (!live && retries > 0 && ex.code != 403 && ex.code != 404 && retryLater(0)) return;
                     showError(ex.getMessage());
                 });
             }
@@ -329,18 +331,24 @@ public class VideoActivity extends Activity {
             return;
         }
         if (routeIdx + 1 < routes.size()) { routeIdx++; startRoute(pos); return; }
-        if (retries < 2) {
-            // Pede a URL de novo (renova a sessão se expirou) antes de desistir.
-            retries++;
-            final int t = token;
-            if (!live && pos > 0) queue.get(idx).startPosMs = pos;
-            ui.postDelayed(() -> { if (t == token && !isFinishing()) playIndex(idx); }, 1200);
-            return;
-        }
+        if (retryLater(pos)) return;
         if (live && trySibling()) return;
         if (trackedEntry != null) telemetry.failed(trackedEntry, err.errorCode == PlaybackException.ERROR_CODE_TIMEOUT
                 ? "timeout" : "source");
         showError("Não foi possível reproduzir este conteúdo agora. A fonte pode estar fora do ar.");
+    }
+
+    /**
+     * Pede a URL de novo (renova a sessão se expirou) antes de desistir. Filme e série insistem mais:
+     * a internet da TV ou o servidor podem levar meio minuto para voltar, e o ponto é mantido.
+     */
+    private boolean retryLater(long pos) {
+        if (retries >= (live ? 2 : 6)) return false;
+        retries++;
+        final int t = token;
+        if (!live && pos > 0) queue.get(idx).startPosMs = pos;
+        ui.postDelayed(() -> { if (t == token && !isFinishing()) playIndex(idx); }, live ? 1200 : Math.min(10000, 1200L << (retries - 1)));
+        return true;
     }
 
     private final Set<String> triedIds = new HashSet<>();
