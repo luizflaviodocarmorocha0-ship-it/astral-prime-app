@@ -109,7 +109,7 @@ final class TitlePreview extends FrameLayout {
     }
 
     private void prepare(MediaItem media, int request) {
-        player = PreviewMedia.create(getContext());
+        player = PreviewMedia.create(getContext(), media.localConfiguration != null && media.localConfiguration.mimeType == null);
         Runnable timeout = () -> { if (request == generation) stop(); };
         ui.postDelayed(timeout, 9000);
         player.addListener(new Player.Listener() {

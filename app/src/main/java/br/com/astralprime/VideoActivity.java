@@ -76,6 +76,12 @@ public class VideoActivity extends Activity {
     private NumberZap zapPad;
     private int swallowUp = -1;
 
+    /** Pausado e sem uso do controle por este tempo, o player entra em modo de espera. */
+    private static final long STANDBY_MS = 10 * 60 * 1000L;
+    private StandbyView standby;
+    private long standbyPos;
+    private final Runnable enterStandby = this::enterStandby;
+
     private List<PlayQueue.Entry> queue;
     private int idx;
     private boolean live;
@@ -154,6 +160,7 @@ public class VideoActivity extends Activity {
         PlayerPrefs.apply(this, player);
         player.addListener(new Player.Listener() {
             @Override public void onPlayerError(@NonNull PlaybackException error) { handleError(error); }
+            @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) { armStandby(); }
             @Override public void onRenderedFirstFrame() {
                 if (trackedEntry == null) return;
                 telemetry.rendered(trackedEntry);
@@ -166,6 +173,7 @@ public class VideoActivity extends Activity {
                 if (state == Player.STATE_READY) {
                     errorBox.setVisibility(View.GONE);
                     awaitingMedia = false;
+                    armStandby();
                     if (!live) {
                         ui.removeCallbacks(vodTick);
                         ui.post(vodTick);
@@ -184,6 +192,9 @@ public class VideoActivity extends Activity {
         FrameLayout root = (FrameLayout) view.getParent();
         root.addView(vod, root.indexOfChild(errorBox), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         view.setKeepScreenOn(true);
+        standby = new StandbyView(this);
+        standby.setOnClickListener(v -> leaveStandby());
+        root.addView(standby, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         playIndex(idx);
         ui.postDelayed(saveTick, 10000);
@@ -205,8 +216,47 @@ public class VideoActivity extends Activity {
         if (hasFocus) immersive();
     }
 
+    private boolean inStandby() { return standby != null && standby.getVisibility() == View.VISIBLE; }
+
+    /** Recomeça a contagem a cada pausa e a cada tecla; tocando (ou ao vivo) não há contagem. */
+    private void armStandby() {
+        ui.removeCallbacks(enterStandby);
+        if (player == null || live || awaitingMedia || inStandby() || player.getPlayWhenReady()) return;
+        ui.postDelayed(enterStandby, STANDBY_MS);
+    }
+
+    /** Guarda o ponto, solta a conexão e o decodificador e deixa a TV usar o próprio descanso de tela. */
+    private void enterStandby() {
+        if (player == null || live || awaitingMedia || ending || isFinishing() || player.getPlayWhenReady()
+                || errorBox.getVisibility() == View.VISIBLE) return;
+        saveProgress(true);
+        standbyPos = Math.max(0, player.getCurrentPosition());
+        ui.removeCallbacks(vodTick);
+        closeVod();
+        infoBox.setVisibility(View.GONE);
+        player.stop();
+        keepScreenOn(false);
+        standby.show(queue.get(idx), standbyPos);
+    }
+
+    private void leaveStandby() {
+        if (!inStandby()) return;
+        retries = 0;
+        queue.get(idx).startPosMs = standbyPos;
+        playIndex(idx);
+    }
+
+    private void keepScreenOn(boolean on) {
+        if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        view.setKeepScreenOn(on);
+        ((View) view.getParent()).setKeepScreenOn(on);
+    }
+
     private void playIndex(int i) {
         saveProgress(true);
+        ui.removeCallbacks(enterStandby);
+        if (inStandby()) { standby.hide(); keepScreenOn(true); }
         closeVod();
         awaitingMedia = true;
         creditsChosen = false;
@@ -460,6 +510,16 @@ public class VideoActivity extends Activity {
         int kc = ev.getKeyCode();
         boolean digit = kc >= KeyEvent.KEYCODE_0 && kc <= KeyEvent.KEYCODE_9;
         if (ev.getAction() == KeyEvent.ACTION_UP && kc == swallowUp) { swallowUp = -1; return true; }
+        if (inStandby()) {
+            if (kc == KeyEvent.KEYCODE_VOLUME_UP || kc == KeyEvent.KEYCODE_VOLUME_DOWN || kc == KeyEvent.KEYCODE_VOLUME_MUTE)
+                return super.dispatchKeyEvent(ev);
+            if (ev.getAction() == KeyEvent.ACTION_DOWN && ev.getRepeatCount() == 0) {
+                if (kc == KeyEvent.KEYCODE_BACK || kc == KeyEvent.KEYCODE_ESCAPE) finish();
+                else { swallowUp = kc; leaveStandby(); }
+            }
+            return true;
+        }
+        if (ev.getAction() == KeyEvent.ACTION_DOWN) armStandby();
         if (live && ev.getAction() == KeyEvent.ACTION_DOWN) {
             if (digit) { zapPad.digit(kc - KeyEvent.KEYCODE_0); swallowUp = kc; return true; }
             if (zapPad.active()) {
@@ -535,6 +595,12 @@ public class VideoActivity extends Activity {
             }
         }
         return super.dispatchKeyEvent(ev);
+    }
+
+    @Override
+    public void onUserInteraction() {
+        super.onUserInteraction();
+        armStandby();
     }
 
     private void seekBy(long ms) {

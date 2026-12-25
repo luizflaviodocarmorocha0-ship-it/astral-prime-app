@@ -18,9 +18,13 @@ import java.util.Map;
 
 @OptIn(markerClass = UnstableApi.class)
 final class PreviewMedia {
+    /** A prévia usa poucos segundos do filme: pedida inteira, a hospedagem baixava centenas de MB à toa. */
+    private static final long PREVIEW_CHUNK = 2L * 1024 * 1024;
+
     private PreviewMedia() { }
 
-    static ExoPlayer create(Context context) {
+    /** file = filme/série (arquivo único); canal ao vivo (HLS/TS) segue com pedido normal. */
+    static ExoPlayer create(Context context, boolean file) {
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setUserAgent(Api.UA)
                 .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(4500).setReadTimeoutMs(5500);
         ResolvingDataSource.Factory safe = new ResolvingDataSource.Factory(http, spec -> {
@@ -35,8 +39,10 @@ final class PreviewMedia {
             }
             return spec;
         });
+        ChunkedDataSource.Factory chunked = new ChunkedDataSource.Factory(safe, PREVIEW_CHUNK);
+        chunked.enabled = file;
         ExoPlayer player = new ExoPlayer.Builder(context)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(safe))
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(chunked))
                 .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(3000, 6000, 900, 1400).build())
                 .build();
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()

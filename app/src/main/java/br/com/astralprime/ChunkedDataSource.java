@@ -32,24 +32,29 @@ final class ChunkedDataSource implements DataSource {
 
     static final class Factory implements DataSource.Factory {
         private final DataSource.Factory upstream;
+        private final long chunk;
         volatile boolean enabled;
 
-        Factory(DataSource.Factory upstream) { this.upstream = upstream; }
+        Factory(DataSource.Factory upstream) { this(upstream, CHUNK); }
+
+        Factory(DataSource.Factory upstream, long chunk) { this.upstream = upstream; this.chunk = chunk; }
 
         @NonNull @Override public DataSource createDataSource() {
-            return new ChunkedDataSource(upstream.createDataSource(), enabled);
+            return new ChunkedDataSource(upstream.createDataSource(), enabled, chunk);
         }
     }
 
     private final DataSource upstream;
     private final boolean enabled;
+    private final long chunk;
     private boolean passthrough;
     private DataSpec spec;
     private long pos, end;
 
-    private ChunkedDataSource(DataSource upstream, boolean enabled) {
+    private ChunkedDataSource(DataSource upstream, boolean enabled, long chunk) {
         this.upstream = upstream;
         this.enabled = enabled;
+        this.chunk = chunk;
     }
 
     @Override public void addTransferListener(@NonNull TransferListener listener) { upstream.addTransferListener(listener); }
@@ -75,7 +80,7 @@ final class ChunkedDataSource implements DataSource {
     }
 
     private void openChunk() throws IOException {
-        long len = end == C.LENGTH_UNSET ? CHUNK : Math.min(CHUNK, end - pos);
+        long len = end == C.LENGTH_UNSET ? chunk : Math.min(chunk, end - pos);
         upstream.open(spec.subrange(pos - spec.position, len));
     }
 

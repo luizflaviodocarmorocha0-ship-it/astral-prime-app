@@ -235,7 +235,7 @@ final class ChannelPreview extends LinearLayout {
     private void play(Api.Play source, int request) {
         MediaItem media = PreviewMedia.media(source);
         if (media == null) { label.setText("Prévia indisponível"); return; }
-        player = PreviewMedia.create(getContext());
+        player = PreviewMedia.create(getContext(), false);
         Runnable timeout = () -> {
             if (request != generation) return;
             releasePlayer();
