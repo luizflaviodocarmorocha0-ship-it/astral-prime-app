@@ -5,10 +5,11 @@ Aplicativo nativo (sem WebView) para celular, tablet, Android TV, TV Box, Fire S
 
 ## Caminho do cliente
 
-1. **Entrada** (`LoginActivity`, `LoginScreens`): usuário e senha, `POST /api/login`. A senha fica cifrada no aparelho e a
-   próxima abertura entra direto. A tela de carregamento acompanha o andamento real (`CatalogPreload`).
+1. **Entrada** (`LoginActivity`, `LoginScreens`): usuário e senha, `POST /api/login`. O aparelho guarda só um
+   código de retorno cifrado (`SessionVault`), nunca a senha, e a próxima abertura entra direto. A tela de carregamento
+   acompanha o andamento real (`CatalogPreload`).
 2. **Início** (`HomeActivity`): menu no alto (`TopMenu`), relógio do teste grátis (`TrialClock`) e uma tela por seção:
-   `HomeScreen`, `ChannelsScreen`, `VodScreen` (Filmes e Séries), `KidsScreen`, `SearchScreen` e `AccountScreen` (Perfil).
+   `BrowseScreen` (Início, Filmes e Séries), `ChannelsScreen`, `KidsScreen`, `SearchScreen` e `AccountScreen` (Perfil).
 3. **Ficha** (`DetailActivity`): sinopse, elenco, classificação e logo oficiais, versões, temporadas (`EpisodeStrip`) e coletâneas.
 4. **Player** (`VideoActivity`, Media3): `VodControls` e `SeekLine` para filmes e episódios, `LiveOverlay` para canais,
    `NumberZap` para digitar o número, `StandbyView` depois de 10 minutos em pausa.
