@@ -7,6 +7,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -30,12 +31,14 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
 import androidx.media3.ui.PlayerView;
@@ -63,6 +66,7 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
     private FrameLayout root;
     private PlayerView view;
     private ProgressBar waiting;
+    private TextView waitingText;
     private LinearLayout intro;
     private LiveOverlay overlay;
     private VodControls vod;
@@ -88,6 +92,12 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
     private String format;
     private int routeIdx, token, retries;
     private boolean fromCache, skipCache, liveWindowRecovered;
+    private volatile boolean stocked; // há vídeo guardado para mostrar
+
+    // Quedas: o que já tocava volta sozinho por até 5 min. Depois de 1 min tocando bem, a próxima conta do zero.
+    private static final long INSIST_MS = 5 * 60_000L, STEADY_MS = 60_000;
+    private long playingAt, lostAt; // imagem na tela desde…, caiu em… (0 = não)
+    private PlayQueue.Entry wanted; // o canal na qualidade escolhida, antes de procurar outras
 
     // Fim do episódio
     private boolean autoplayNext, ending, counting, creditsChosen, creditsPreview;
@@ -106,6 +116,7 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
         if (Channels.current() == null) new Thread(() -> { try { Channels.load(this); } catch (Api.ApiException ignored) { } }).start();
         buildPlayer();
         buildScreen();
+        wanted = queue.get(idx);
         playIndex(idx);
         ui.postDelayed(saveTick, 10000);
     }
@@ -135,8 +146,16 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
                         .setAudioProcessors(StereoMix.processors()).build();
             }
         }).setEnableDecoderFallback(true);
+        // Queda curta da rede: insiste enquanto há vídeo guardado. Sem ele, ou se o servidor recusar, passa logo adiante.
+        DefaultLoadErrorHandlingPolicy patience = new DefaultLoadErrorHandlingPolicy(12) {
+            @Override public long getRetryDelayMsFor(@NonNull LoadErrorInfo info) {
+                boolean refused = info.exception instanceof HttpDataSource.InvalidResponseCodeException
+                        && ((HttpDataSource.InvalidResponseCodeException) info.exception).responseCode < 500;
+                return info.errorCount <= 3 || stocked && !refused ? super.getRetryDelayMsFor(info) : C.TIME_UNSET;
+            }
+        };
         player = new ExoPlayer.Builder(this, renderers)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(chunked = new ChunkedDataSource.Factory(http), extractors))
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(chunked = new ChunkedDataSource.Factory(http), extractors).setLoadErrorHandlingPolicy(patience))
                 .setLoadControl(load)
                 .build();
         player.setAudioAttributes(AudioAttributes.DEFAULT, true);
@@ -145,8 +164,11 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
             @Override public void onPlayerError(@NonNull PlaybackException error) { handleError(error); }
             @Override public void onRenderedFirstFrame() { firstFrame(); }
             @Override public void onPlaybackStateChanged(int state) {
-                if (state == Player.STATE_READY) ready();
-                else if (state == Player.STATE_ENDED && !live && !awaitingMedia) ended();
+                stocked = state == Player.STATE_READY;
+                if (stocked) ready();
+                else if (state == Player.STATE_ENDED && !awaitingMedia) {
+                    if (live) dropped("source"); else ended(); // canal não tem fim: a conexão é que fechou
+                }
                 showWaiting();
             }
             @Override public void onPlayWhenReadyChanged(boolean playing, int reason) {
@@ -180,6 +202,7 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
         vod = new VodControls(this, player, this);
         layer(vod);
         buildJumpLine();
+        buildWaitingText();
         buildError();
         zapPad = new NumberZap(this, this::jumpTo);
         layer(zapPad);
@@ -205,6 +228,16 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
         root.addView(jumpBox, Ui.flp(Ui.MATCH, Ui.WRAP, Gravity.BOTTOM));
     }
 
+    /** O que está acontecendo, logo abaixo do anel, legível sobre qualquer imagem. */
+    private void buildWaitingText() {
+        waitingText = Ui.text(this, "", 14, Color.WHITE, Ui.MEDIUM);
+        waitingText.setPadding(Ui.dp(this, 16), Ui.dp(this, 9), Ui.dp(this, 16), Ui.dp(this, 9));
+        waitingText.setBackground(Ui.round(0xE60F0D24, Ui.dp(this, 19), 0xFF2D2955, Ui.dp(this, 1)));
+        FrameLayout.LayoutParams below = Ui.flp(Ui.WRAP, Ui.WRAP, Gravity.CENTER);
+        below.topMargin = Ui.dp(this, 56);
+        root.addView(waitingText, below);
+    }
+
     private void buildError() {
         error = Dialogs.panel(this, "Não foi possível reproduzir", null);
         errorText = Ui.text(this, "", 14, Ui.SOFT, Ui.MEDIUM);
@@ -212,7 +245,7 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
         error.addView(errorText);
         Ui.margins(errorText, 0, Ui.dp(this, 8), 0, 0);
         retry = Ui.button(this, "Tentar de novo", true);
-        retry.setOnClickListener(v -> { retries = 0; playIndex(idx); });
+        retry.setOnClickListener(v -> { startOver(); backToWanted(); playIndex(idx); });
         TextView leave = Ui.button(this, "Voltar", false);
         leave.setOnClickListener(v -> finish());
         Dialogs.actions(error, retry, leave);
@@ -238,6 +271,7 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
     private void showWaiting() {
         boolean wait = (awaitingMedia || player.getPlaybackState() == Player.STATE_BUFFERING) && !ending && !shown(error) && !inStandby();
         waiting.setVisibility(wait ? View.VISIBLE : View.GONE);
+        waitingText.setVisibility(wait && waitingText.length() > 0 ? View.VISIBLE : View.GONE);
     }
 
     // ---------- Reprodução ----------
@@ -246,17 +280,36 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
     private void open(int i) {
         PlayQueue.Entry e = queue.get(i);
         if (!"live".equals(e.type)) e.startPosMs = Store.savedPoint(this, e.type, e.id);
+        wanted = e;
+        startOver();
+        playIndex(i);
+    }
+
+    /** Outro item, ou a pessoa mandou tentar de novo: as tentativas contam do zero. */
+    private void startOver() {
         triedIds.clear();
         retries = 0;
-        playIndex(i);
+        lostAt = playingAt = 0;
+        waitingText.setText("");
+    }
+
+    /** De volta depois de sair da tela ou da pausa longa: o que tocava merece a mesma insistência de uma queda. */
+    private void comeBack() {
+        startOver();
+        lostAt = SystemClock.elapsedRealtime();
+        playIndex(idx);
     }
 
     private void playIndex(int i) {
         saveProgress(true);
         ui.removeCallbacks(enterStandby);
         if (inStandby()) { standby.hide(); keepScreenOn(true); }
-        closeControls();
-        closeJump();
+        boolean again = retries > 0 || waitingText.length() > 0; // reabrindo sozinho
+        playingAt = 0;
+        if (!again || !live) { // no canal que caiu, a lista aberta continua com quem está escolhendo outro
+            closeControls();
+            closeJump();
+        }
         creditsChosen = false;
         awaitingMedia = true;
         ui.removeCallbacks(vodTick);
@@ -269,7 +322,7 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
             liveWindowRecovered = false;
         }
         live = "live".equals(e.type);
-        view.requestFocus();
+        if (!again) view.requestFocus();
         if (live) Channels.prefs(this).touch(e);
         else {
             player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
@@ -277,7 +330,7 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
             PlayerPrefs.apply(this, player);
         }
         error.setVisibility(View.GONE);
-        showIntro(e);
+        if (!again) showIntro(e);
         player.stop();
         showWaiting();
         routes.clear();
@@ -303,9 +356,10 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
 
     private void refused(Api.ApiException failure) {
         if (failure.code == 401) { Nav.login(this); return; }
-        if (failure.code != 403 && live && trySibling()) return;
-        // Reconectando no meio do filme e o servidor ainda não voltou: tenta de novo no mesmo ponto.
-        if (!live && retries > 0 && failure.code != 403 && failure.code != 404 && retryLater(0)) return;
+        boolean away = failure.code != 403 && failure.code != 404;
+        // O servidor ou a internet ainda não voltou: pede de novo, no mesmo ponto. Sem conexão, trocar de qualidade não ajuda.
+        if (away && (insist("Sem conexão. Tentando de novo…", 4000) || (live || retries > 0) && retryLater())) return;
+        if (live && failure.code != 0 && failure.code != 403 && trySibling()) return;
         showError(failure.getMessage());
     }
 
@@ -352,6 +406,7 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
 
     private void ready() {
         error.setVisibility(View.GONE);
+        waitingText.setText("");
         awaitingMedia = false;
         armStandby();
         if (live) return;
@@ -363,7 +418,7 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
         if (trackedEntry == null) return;
         telemetry.rendered(trackedEntry);
         fromCache = false;
-        retries = 0;
+        if (playingAt == 0) playingAt = SystemClock.elapsedRealtime();
         liveWindowRecovered = false;
         warmNeighbors();
     }
@@ -387,6 +442,19 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
             player.prepare();
             return;
         }
+        dropped(failure.errorCode == PlaybackException.ERROR_CODE_TIMEOUT ? "timeout" : "source");
+    }
+
+    /** Parou antes da hora: outra rota, a mesma de novo, outra qualidade e, se já tocava, insiste até voltar. */
+    private void dropped(String stage) {
+        saveProgress(true);
+        long now = SystemClock.elapsedRealtime();
+        if (playingAt > 0 && (lostAt == 0 || now - playingAt > STEADY_MS)) {
+            startOver();
+            lostAt = now;
+            wanted = queue.get(idx);
+        }
+        playingAt = 0;
         if (fromCache) {
             // A rota guardada falhou (sessão renovada, por exemplo): pede uma nova ao servidor.
             skipCache = true;
@@ -396,10 +464,12 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
             return;
         }
         long at = live ? 0 : Math.max(0, player.getCurrentPosition());
+        if (at > 0) queue.get(idx).startPosMs = at; // vale também para "Tentar de novo"
         if (routeIdx + 1 < routes.size()) { routeIdx++; startRoute(at); return; }
-        if (retryLater(at)) return;
+        if (retryLater()) return;
         if (live && trySibling()) return;
-        if (trackedEntry != null) telemetry.failed(trackedEntry, failure.errorCode == PlaybackException.ERROR_CODE_TIMEOUT ? "timeout" : "source");
+        if (live && insist("O canal caiu. Tentando de novo…", 10000)) { triedIds.clear(); backToWanted(); return; }
+        if (trackedEntry != null) telemetry.failed(trackedEntry, stage);
         showError(!live ? "O vídeo pode estar fora do ar. Tente de novo em alguns minutos."
                 : "O canal pode estar fora do ar agora. " + (Ui.touch(this) ? "Deslize para cima ou para baixo para trocar de canal." : "Cima e baixo trocam de canal."));
     }
@@ -408,13 +478,31 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
      * Pede a rota de novo (renova a sessão, se expirou) antes de desistir. Filme e série insistem mais:
      * a internet da TV ou o servidor podem levar meio minuto para voltar, e o ponto é mantido.
      */
-    private boolean retryLater(long at) {
+    private boolean retryLater() {
         if (retries >= (live ? 2 : 6)) return false;
         retries++;
-        int request = token;
-        if (!live && at > 0) queue.get(idx).startPosMs = at;
-        ui.postDelayed(() -> { if (request == token && !isFinishing()) playIndex(idx); }, live ? 1200 : Math.min(10000, 1200L << (retries - 1)));
+        reopen(live ? 1200 : Math.min(10000, 1200L << (retries - 1)));
         return true;
+    }
+
+    /** O que já tocava continua tentando sozinho, com aviso na tela, até INSIST_MS depois da queda. */
+    private boolean insist(String message, long wait) {
+        if (lostAt == 0 || SystemClock.elapsedRealtime() - lostAt > INSIST_MS) return false;
+        waitingText.setText(message);
+        reopen(wait);
+        return true;
+    }
+
+    private void reopen(long wait) {
+        awaitingMedia = true;
+        showWaiting();
+        int request = token;
+        ui.postDelayed(() -> { if (request == token && !isFinishing()) playIndex(idx); }, wait);
+    }
+
+    /** Volta à qualidade em que o canal estava antes de procurar outras. */
+    private void backToWanted() {
+        if (live && wanted.channelKey != null && wanted.channelKey.equals(queue.get(idx).channelKey)) queue.set(idx, wanted);
     }
 
     /** Canal falhou: tenta a mesma emissora em outra qualidade (FHD → HD → SD). */
@@ -427,8 +515,10 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
             e.image = current.image; e.num = current.num; e.channelKey = current.channelKey; e.adult = current.adult;
             e.quality = Channels.identity(other.name)[1];
             queue.set(idx, e);
-            retries = 0;
-            Toast.makeText(this, "Tentando " + current.title + (e.quality.isEmpty() ? "" : " " + e.quality), Toast.LENGTH_SHORT).show();
+            if (lostAt == 0) {
+                retries = 0;
+                Toast.makeText(this, "Tentando " + current.title + (e.quality.isEmpty() ? "" : " " + e.quality), Toast.LENGTH_SHORT).show();
+            }
             playIndex(idx);
             return true;
         }
@@ -683,9 +773,8 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
 
     private void leaveStandby() {
         if (!inStandby()) return;
-        retries = 0;
         queue.get(idx).startPosMs = standbyAt;
-        playIndex(idx);
+        comeBack();
     }
 
     // ---------- Controle remoto ----------
@@ -824,7 +913,7 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
     };
 
     private void saveProgress(boolean force) {
-        if (player == null || live) return;
+        if (player == null || live || awaitingMedia) return; // esperando o vídeo, o player ainda tem o ponto do anterior
         long duration = player.getDuration(), at = player.getCurrentPosition();
         if (duration > 0 && at > 0) Store.saveProgress(this, queue.get(idx), at, duration, force);
     }
@@ -841,8 +930,7 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
         super.onStart();
         if (!parked) return;
         parked = false;
-        retries = 0;
-        playIndex(idx);
+        comeBack();
     }
 
     @Override

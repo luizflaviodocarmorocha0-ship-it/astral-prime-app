@@ -461,11 +461,14 @@ public class ChannelsScreen implements Screen {
         return list;
     }
 
+    /** A região abre já na afiliada do estado escolhido em Organizar canais. */
     private void openRegion(int position) {
         rememberedRegion = position;
         networkRegion = regions.get(position);
-        inRegion(networkRegion);
+        String home = Channels.region(a);
+        List<Channels.Channel> list = inRegion(networkRegion);
         rememberedChannel = 0;
+        for (int i = list.size() - 1; i > 0; i--) if (TextUtils.equals(list.get(i).variants.get(0).uf, home)) rememberedChannel = i;
         showList();
         focusChannels();
     }
