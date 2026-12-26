@@ -151,6 +151,28 @@ public final class Ui {
         return g;
     }
 
+    private static final int[] COVER_TONES = {0xFF3B1D72, 0xFF5B1338, 0xFF143A6B, 0xFF0F4B4D, 0xFF5A3A0C};
+
+    /** Título sem capa oficial: capa Astral Prime, em cinco tons fixos por título. */
+    static GradientDrawable astralCover(String name, float radiusPx) {
+        int n = 0;
+        for (int i = 0; name != null && i < name.length(); i++) n = (n * 31 + name.charAt(i)) % 9973;
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{COVER_TONES[n % 5], 0xFF170B30, 0xFF0B0714});
+        g.setCornerRadius(radiusPx);
+        return g;
+    }
+
+    static CharSequence astralLabel(String name) {
+        String brand = "ASTRAL PRIME";
+        if (name != null) name = name.replaceAll("\\s*\\[[^\\]]*\\]", "").trim(); // "[L]" e "[DUB]" não vão para a capa
+        android.text.SpannableStringBuilder text = new android.text.SpannableStringBuilder(name == null ? "" : name.length() > 60 ? name.substring(0, 59).trim() + "…" : name);
+        int from = text.append("\n\n").length();
+        text.append(brand);
+        text.setSpan(new android.text.style.ForegroundColorSpan(GOLD), from, text.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        text.setSpan(new android.text.style.RelativeSizeSpan(.62f), from, text.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return text;
+    }
+
     /** Fundo com estados: focado, ativado (selecionado) e normal. */
     public static StateListDrawable states(Drawable focused, Drawable activated, Drawable normal) {
         StateListDrawable s = new StateListDrawable();

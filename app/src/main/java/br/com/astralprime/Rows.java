@@ -424,9 +424,9 @@ public class Rows extends RecyclerView {
             card.addView(img, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.CENTER));
 
             TextView label = Ui.text(c, "", wide ? 12 : 13, Ui.TEXT, Ui.BOLD);
-            label.setMaxLines(wide ? 1 : 3);
+            label.setMaxLines(wide ? 1 : 8);
             label.setEllipsize(TextUtils.TruncateAt.END);
-            label.setGravity(wide ? Gravity.CENTER : Gravity.BOTTOM | Gravity.START);
+            label.setGravity(Gravity.CENTER);
             int lpad = Ui.dp(c, 8);
             label.setPadding(lpad, lpad, lpad, lpad);
             card.addView(label, Ui.flp(Ui.MATCH, wide ? Ui.WRAP : Ui.MATCH, Gravity.BOTTOM));
@@ -484,9 +484,16 @@ public class Rows extends RecyclerView {
             boolean showBadge = platformBadges && it.badge != null;
             h.badge.setVisibility(showBadge ? View.VISIBLE : View.GONE);
             if (showBadge) ImageLoader.load(h.badge, it.badge, Ui.dp(c, 60), android.R.color.transparent, true);
-            h.label.setText(wide ? name : (it.image == null ? name : ""));
+            boolean bare = !wide && it.image == null;
+            View box = (View) h.image.getParent();
+            float corner = Ui.dp(c, theme.radiusDp);
+            Runnable astral = () -> { h.image.setImageDrawable(null); h.label.setText(Ui.astralLabel(it.name)); box.setBackground(Ui.astralCover(it.name, corner)); };
+            h.image.setTag(R.id.img_failed, wide ? null : astral);
+            box.setBackground(Ui.round(theme.isDefault() ? Ui.SURFACE2 : 0xFF202026, corner));
+            h.label.setText(wide ? name : "");
             int imageWidth = wide || compact ? compactArtworkWidth(c, wide) : Ui.dp(c, 118 * theme.scale);
             ImageLoader.load(h.image, it.image, imageWidth, R.drawable.placeholder_poster, wide);
+            if (bare) astral.run();
             if (it.progress >= 0f) {
                 h.barTrack.setVisibility(View.VISIBLE);
                 h.barTrack.post(() -> {

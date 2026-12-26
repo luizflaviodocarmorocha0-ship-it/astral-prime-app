@@ -493,14 +493,17 @@ public class AccountScreen implements Screen {
     }
 
     private void chooseAudio() {
-        String[] labels = {"Preferir dublado (português)", "Preferir áudio original", "Legendas em português: ligadas", "Legendas: desligadas"};
-        boolean pt = "pt".equals(PlayerPrefs.audio(a)), subs = PlayerPrefs.subtitles(a);
+        String[] labels = {"Preferir dublado (português)", "Preferir áudio original", "Legendas em português: ligadas", "Legendas: desligadas",
+                "Som estéreo (TV e caixas comuns)", "Som 5.1 (home theater)"};
+        boolean pt = "pt".equals(PlayerPrefs.audio(a)), subs = PlayerPrefs.subtitles(a), surround = PlayerPrefs.surround(a);
         labels[pt ? 0 : 1] = "✓ " + labels[pt ? 0 : 1];
         labels[subs ? 2 : 3] = "✓ " + labels[subs ? 2 : 3];
+        labels[surround ? 5 : 4] = "✓ " + labels[surround ? 5 : 4];
         dialog("Áudio e legendas").setItems(labels, (d, w) -> {
             if (w == 0) PlayerPrefs.setAudio(a, "pt");
             else if (w == 1) PlayerPrefs.setAudio(a, "orig");
-            else PlayerPrefs.setSubtitles(a, w == 2);
+            else if (w <= 3) PlayerPrefs.setSubtitles(a, w == 2);
+            else PlayerPrefs.setSurround(a, w == 5);
             updateTiles();
             Toast.makeText(a, "Vale a partir do próximo título.", Toast.LENGTH_SHORT).show();
         }).setNegativeButton("Fechar", null).show();

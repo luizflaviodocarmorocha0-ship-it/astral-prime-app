@@ -90,6 +90,9 @@ public final class ImageLoader {
                 if (fallback != null) main.post(() -> {
                     if (url.equals(view.getTag(R.id.img_url))) load(view, fallback, targetW, placeholder, alpha, callback);
                 });
+                else main.post(() -> {
+                    if (url.equals(view.getTag(R.id.img_url)) && view.getTag(R.id.img_failed) instanceof Runnable) ((Runnable) view.getTag(R.id.img_failed)).run();
+                });
                 return;
             }
             cache.put(key, b);

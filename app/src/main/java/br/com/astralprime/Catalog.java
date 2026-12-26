@@ -603,8 +603,10 @@ public final class Catalog {
         card.type = "collection";
         card.id = name;
         card.name = name;
-        card.image = films.get(0).image;
-        card.backdrop = films.get(0).backdrop;
+        Item cover = films.get(0);
+        for (Item f : films) if (f.image != null) { cover = f; break; }
+        card.image = cover.image;
+        card.backdrop = cover.backdrop;
         int from = 0, to = 0;
         for (Item f : films) { int y = year(f); if (y == 0) continue; if (from == 0 || y < from) from = y; if (y > to) to = y; }
         card.subtitle = films.size() + " filmes" + (from > 0 ? " · " + (from == to ? String.valueOf(from) : from + "–" + to) : "");

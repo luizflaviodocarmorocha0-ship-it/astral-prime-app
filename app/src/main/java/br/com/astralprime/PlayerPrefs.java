@@ -21,11 +21,15 @@ public final class PlayerPrefs {
     public static boolean subtitles(Context c) { return sp(c).getBoolean("subs", false); }
     public static void setSubtitles(Context c, boolean on) { sp(c).edit().putBoolean("subs", on).apply(); }
 
+    /** Padrão: estéreo. O 5.1 direto só serve a quem tem home theater com caixa central. */
+    public static boolean surround(Context c) { return sp(c).getBoolean("surround", false); }
+    public static void setSurround(Context c, boolean on) { sp(c).edit().putBoolean("surround", on).apply(); }
+
     public static boolean autoplay(Context c) { return sp(c).getBoolean("autoplay_next", true); }
     public static void setAutoplay(Context c, boolean on) { sp(c).edit().putBoolean("autoplay_next", on).apply(); }
 
     public static String summary(Context c) {
-        return ("pt".equals(audio(c)) ? "Dublado" : "Áudio original") + " · " + (subtitles(c) ? "legendas ligadas" : "sem legendas");
+        return ("pt".equals(audio(c)) ? "Dublado" : "Áudio original") + " · " + (subtitles(c) ? "legendas ligadas" : "sem legendas") + (surround(c) ? " · 5.1" : "");
     }
 
     static void apply(Context c, ExoPlayer player) {

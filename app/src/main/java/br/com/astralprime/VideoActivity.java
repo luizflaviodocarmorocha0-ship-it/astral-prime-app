@@ -1,5 +1,6 @@
 package br.com.astralprime;
 
+import android.content.Context;
 import android.app.Activity;
 import android.os.Bundle;
 import android.os.Handler;
@@ -24,6 +25,8 @@ import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
@@ -151,7 +154,12 @@ public class VideoActivity extends Activity {
                 .setTargetBufferBytes(economy ? 32 * 1024 * 1024 : 80 * 1024 * 1024)
                 .setPrioritizeTimeOverSizeThresholds(false)
                 .build();
-        DefaultRenderersFactory renderers = new DefaultRenderersFactory(this).setEnableDecoderFallback(true);
+        DefaultRenderersFactory renderers = (PlayerPrefs.surround(this) ? new DefaultRenderersFactory(this) : new DefaultRenderersFactory(this) {
+            @Override protected AudioSink buildAudioSink(@NonNull Context context, boolean floatOutput, boolean playbackParams) {
+                return new DefaultAudioSink.Builder(context).setEnableAudioTrackPlaybackParams(playbackParams)
+                        .setAudioProcessors(StereoMix.processors()).build();
+            }
+        }).setEnableDecoderFallback(true);
         player = new ExoPlayer.Builder(this, renderers)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(chunked = new ChunkedDataSource.Factory(http), ext))
                 .setLoadControl(load)
