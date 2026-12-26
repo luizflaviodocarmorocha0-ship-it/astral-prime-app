@@ -203,7 +203,7 @@ public final class Channels {
     /** "LifetimeFHD" → "Lifetime FHD" */
     static String unglued(String name) {
         if (name == null) return "";
-        name = Rx.first(Rx.first(name, "ANHAGUERA", "ANHANGUERA"), "(?i)anhaguera", "Anhanguera");
+        name = Rx.first(Rx.first(Rx.first(name, "ANHAGUERA", "ANHANGUERA"), "(?i)anhaguera", "Anhanguera"), "(?i)portugall", "Portugal").replace("CineMA", "Cinema");
         return Rx.first(Rx.first(name, "(?i)\\b(inter)(tv)\\b", "$1 $2"), "([a-z])(?=(?:FHD|UHD|HD)\\b)", "$1 ");
     }
 
@@ -212,12 +212,15 @@ public final class Channels {
         return Rx.first(name, "(?i)\\b((?:UHD|4K|FHD|HD|SD)\\d?)\\b[\\s*]*((?:[\\[(][^\\])]*[\\])][\\s*]*)+)$", "$2 $1");
     }
 
+    /** Fim do nome, com ou sem a qualidade. */
+    private static final String END = "(?= (?:4k|uhd|fhd|hd|sd)\\b|$)";
     /** O mesmo canal com nomes diferentes: "TC ACTION 4K" é o Telecine Action, "ESPN 01" é a ESPN. */
     private static final String[][] SAME = {
             {"^(?:br|brasil) +", ""}, {"^(?:tv )?record *tv\\b", "record"}, {"^(?:tv )?globo *tv\\b", "globo"}, {"^rbstv\\b", "rbs tv"}, {"^(?:canal|tv) futura\\b", "futura"},
             {"^(espn|sportv) 0?1\\b", "$1"}, {"^premiere 0?1(?: clubes)?\\b", "premiere clubes"}, {"^jp news\\b", "jovem pan news"},
             {"^tc (?=action|cult|fun|pipoca|premiu|touch)", "telecine "}, {"^telecine premiun\\b", "telecine premium"}, {"^mega pix\\b", "megapix"}, {"^hbo (?:extreme|xtream)\\b", "hbo xtreme"}, {"^hbo plus\\b", "hbo+"},
             {"^warner channel\\b", "warner"}, {"^universal channel\\b", "universal tv"}, {"^(?:canal sony|sony channel)\\b", "sony"}, {"^history channel\\b", "history"}, {"^discovery h e h\\b", "discovery home e health"},
+            {"^canal goat\\b", "goat"}, {"^(meio norte|furacao)" + END, "rede $1"}, {"^fish" + END, "fish tv"}, {"^agro ?brasil" + END, "agro brasil tv"},
     };
 
     static String[] identity(String name) {
@@ -253,7 +256,7 @@ public final class Channels {
 
     /** Emissora aberta com afiliadas regionais (globo, sbt, record, band) ou null. */
     static String broadcaster(String family) {
-        if (has(family, "copinha") || has(family, "ragnarok") || has(family, "radio")) return null;
+        if (has(family, "copinha") || has(family, "ragnarok") || has(family, "radio") || has(family, "portugal")) return null;
         if (has(family, "redetv") || has(family, "rede tv")) return "redetv";
         // A TV Gazeta do Espírito Santo é da Globo; a de São Paulo é uma rede própria.
         if (Rx.m(family, "^(?:tv )?gazeta\\b.*")) return Rx.m(family, ".*\\b(?:es|espirito santo|vitoria|sul|norte|noroeste)\\b.*") ? "globo" : "gazeta";
@@ -464,6 +467,9 @@ public final class Channels {
 
     private static boolean missingLogo(String logo) { return logo == null || logo.trim().isEmpty(); }
 
+    /** O painel guarda a TV Gazeta de São Paulo na pasta da Globo, com o logo da Globo. */
+    private static boolean borrowedLogo(Channel ch, Variant v) { return ch.broadcaster && !"b:globo".equals(ch.key) && has(fold(v.category), "globo"); }
+
     static boolean eq(String a, String b) { return a == null ? b == null || b.isEmpty() : a.equals(b); }
 
     public static final class Lineup {
@@ -564,7 +570,7 @@ public final class Channels {
     }
 
     private static final String[] PRIORITY = {
-            "^(tv )?globo\\b(?!.*\\bnews\\b)", "^sbt\\b(?!.*\\bnews\\b)", "^record\\b(?!.*\\b(news|ragnarok)\\b)", "^band\\b(?!.*\\b(sports?|news)\\b)", "^rede ?tv", "^(tv )?cultura", "^tv brasil", "^(tv )?gazeta",
+            "^(tv )?globo\\b(?!.*\\b(news|portugal)\\b)", "^sbt\\b(?!.*\\bnews\\b)", "^record\\b(?!.*\\b(news|ragnarok)\\b)", "^band\\b(?!.*\\b(sports?|news)\\b)", "^rede ?tv", "^(tv )?cultura", "^tv brasil", "^(tv )?gazeta",
             "^espn", "^sportv", "^premiere", "^combate", "^tnt sports", "^band ?sports",
             "^globonews", "^cnn", "^bandnews", "^record news", "^sbt news", "^jovem pan",
             "^telecine", "^hbo", "^warner", "^tnt\\b", "^megapix", "^universal", "^sony", "^axn", "^space",
@@ -596,7 +602,7 @@ public final class Channels {
     static Lineup build(Catalog.Section s, boolean group) {
         Lineup out = new Lineup();
         Map<String, Channel> map = new LinkedHashMap<>();
-        Map<String, String> famOf = new HashMap<>();
+        Map<String, String> famOf = new HashMap<>(), joined = new HashMap<>();
         List<Object[]> sources = new ArrayList<>();
         for (Category cat : s.adult) for (Item it : s.items(cat)) sources.add(new Object[]{it, cat, true});
         for (Category cat : s.categories) for (Item it : s.items(cat)) sources.add(new Object[]{it, cat, false});
@@ -616,7 +622,10 @@ public final class Channels {
             if (brand != null) { key = "b:" + brand; display = broadcasterLabel(brand); bucket = "abertos"; }
             else if (!group) { key = "i:" + it.id; display = cleanName(it.name); }
             else {
+                // "Bey Blade" e "Beyblade" são o mesmo canal: vale a primeira grafia.
                 key = (adult ? "a:" : loop ? "h:" : "c:") + fam;
+                String tight = key.replace(" ", ""), first = joined.get(tight);
+                if (first == null) joined.put(tight, key); else key = first;
                 display = adult ? cleanName(it.name) : loop ? prettyName(it.name, fam) : plainNumber(prettyName(it.name, fam));
             }
             Channel ch = map.get(key);
@@ -637,7 +646,7 @@ public final class Channels {
         for (Channel ch : map.values()) {
             Collections.sort(ch.variants, (a, b) -> b.rank != a.rank ? b.rank - a.rank : (a.hevc == b.hevc ? 0 : a.hevc ? 1 : -1));
             String logo = ADULT.equals(ch.bucket) ? null : Logos.channel(ch.broadcaster ? ch.name : ch.variants.get(0).item.name);
-            if (logo == null) for (Variant v : ch.variants) if (!missingLogo(v.item.image)) { logo = v.item.image; break; }
+            if (logo == null) for (Variant v : ch.variants) if (!missingLogo(v.item.image) && !borrowedLogo(ch, v)) { logo = v.item.image; break; }
             ch.logo = logo;
             buckets.get(ch.bucket).add(ch);
         }
@@ -683,7 +692,7 @@ public final class Channels {
         String service = Logos.platformOf(logo);
         if (service != null) return service + " " + SERVICE.matcher(cleanName(raw)).replaceFirst("");
         String file = Rx.all(logo.substring(logo.lastIndexOf('/') + 1).replace(".png", "").replace(" Logo", "")
-                .replace("SBT-NEWS", "SBT News").replace("HBO2", "HBO 2"), "^SporTV(\\d)$", "SporTV $1");
+                .replace("SBT-NEWS", "SBT News").replace("HBO2", "HBO 2").replace(" Series", " Séries"), "^SporTV(\\d)$", "SporTV $1");
         String a = fold(file).replace(" ", ""), b = family.replace(" ", "");
         return a.equals(b) ? file : cleanName(raw);
     }
@@ -697,7 +706,7 @@ public final class Channels {
     private static final Map<String, String> ACCENTED = new HashMap<>();
     static {
         for (String word : ("AMC BTV CMTV CNBC CNN DAZN MCM MTV PFC RTP SBT SIC TLC TV TVE TVI Açores África agrícolas além alguém alienígena alienígenas amanhã América área ascensão ausência bárbaros bíblicos caça café câmara capitão Cazé Cecília cérebro Cícero ciência clássico clássicos comédia criança diário "
-                + "extraordinária família fantástico férias força fúria galáxia Galvão heróis histórias império incrível informação invencível justiça maldição mercenários mistério notícias pânico pirâmide Pokémon prédio século série sítio tênis Timão titãs três vítimas vôlei Zodíaco").split(" ")) ACCENTED.put(fold(word), word);
+                + "extraordinária família fantástico férias força fúria galáxia Galvão heróis histórias império incrível informação invencível justiça maldição mercenários mistério notícias pânico pirâmide Pokémon prédio século série séries sítio tênis Timão titãs três vítimas vôlei Zodíaco").split(" ")) ACCENTED.put(fold(word), word);
     }
     private static final Pattern NAME_WORD = Pattern.compile("[A-Za-z\u00C0-\u00FF]{2,}");
 
@@ -807,7 +816,7 @@ public final class Channels {
         it.type = "live";
         it.id = v.item.id;
         it.name = ch.name;
-        it.image = ch.logo != null ? ch.logo : v.item.image;
+        it.image = ch.logo != null ? ch.logo : borrowedLogo(ch, v) ? "" : v.item.image;
         it.categoryId = v.item.categoryId;
         it.num = String.valueOf(ch.number);
         it.channelKey = ch.key;

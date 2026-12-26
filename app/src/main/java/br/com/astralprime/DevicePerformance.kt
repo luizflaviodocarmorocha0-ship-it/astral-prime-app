@@ -23,12 +23,15 @@ internal object DevicePerformance {
         return display?.supportedModes.orEmpty().any { maxOf(it.physicalWidth, it.physicalHeight) >= 3840 }
     }
 
-    private fun decodesUhd(): Boolean = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { codec ->
-        // Os decodificadores "google" e "android" são por software: não dão conta de 4K.
-        !codec.isEncoder && !codec.name.startsWith("OMX.google.") && !codec.name.startsWith("c2.android.") &&
-            codec.supportedTypes.any { it.equals("video/hevc", true) } &&
-            codec.getCapabilitiesForType("video/hevc").videoCapabilities?.areSizeAndRateSupported(3840, 2160, 30.0) == true
-    }
+    /** Há aparelho em que a própria lista de decodificadores falha: na dúvida, fica sem 4K. */
+    private fun decodesUhd(): Boolean = runCatching {
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { codec ->
+            // Os decodificadores "google" e "android" são por software: não dão conta de 4K.
+            !codec.isEncoder && !codec.name.startsWith("OMX.google.") && !codec.name.startsWith("c2.android.") &&
+                codec.supportedTypes.any { it.equals("video/hevc", true) } &&
+                codec.getCapabilitiesForType("video/hevc").videoCapabilities?.areSizeAndRateSupported(3840, 2160, 30.0) == true
+        }
+    }.getOrDefault(false)
 
     /** Vídeo que toca sozinho: só com folga de memória e fora da internet do celular. */
     @JvmStatic

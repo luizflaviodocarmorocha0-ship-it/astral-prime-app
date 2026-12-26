@@ -518,7 +518,7 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
             if (player == null || live || awaitingMedia || isFinishing()) return;
             if (shown(vod) && !ending) vod.update();
             long duration = player.getDuration(), left = duration - player.getCurrentPosition();
-            if (!ending && !creditsChosen && autoplayNext && hasNext() && player.isPlaying() && duration >= 120000 && left > 0 && left <= 12000) showNext(false);
+            if (!ending && !creditsChosen && jumpAt < 0 && autoplayNext && hasNext() && player.isPlaying() && duration >= 120000 && left > 0 && left <= 12000) showNext(false);
             if (counting) vod.countdown(Math.max(1, (left + 999) / 1000));
             ui.postDelayed(this, 500);
         }
@@ -526,6 +526,7 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
 
     private void showControls() {
         intro.setVisibility(View.GONE);
+        if (jumpAt >= 0) player.seekTo(jumpAt); // OK logo depois do avanço: vale o ponto escolhido
         closeJump();
         PlayQueue.Entry e = queue.get(idx);
         vod.showPlayback(e, listName());
@@ -606,9 +607,9 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
 
     private void ended() {
         saveProgress(true);
-        if (counting) playNext();
-        else if (hasNext()) showNext(true);
-        else finish();
+        if (!hasNext()) finish();
+        else if (counting || autoplayNext && !creditsChosen) playNext();
+        else showNext(true);
     }
 
     /** O próximo episódio (a temporada seguinte emenda) ou o próximo filme da coletânea. */
