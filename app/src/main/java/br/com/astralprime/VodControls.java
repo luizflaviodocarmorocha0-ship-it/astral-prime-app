@@ -1,292 +1,295 @@
 package br.com.astralprime;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.media3.common.C;
+import androidx.media3.common.Format;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
-final class VodControls extends FrameLayout {
+/** Por cima de filmes e episódios: pausa, linha do tempo, áudio e legendas, e o que vem depois do fim. */
+final class VodControls extends FrameLayout implements SeekLine.OnSeek {
+
+    /** O que os botões pedem à tela do vídeo. */
+    interface Host {
+        void closeControls();
+        void leave();
+        void openList();
+        void playNext();
+    }
+
     private final Activity activity;
     private final Player player;
-    private TextView timeline, play;
-    private ProgressBar progress;
-    private LinearLayout actions;
-    private long target = -1;
+    private final Host host;
+    private SeekLine line;
+    private TextView play, hint;
+    private boolean pauseShown; // o que o botão principal mostra agora
+    private long target = -1;   // ponto em escolha na linha do tempo
 
-    VodControls(Activity activity, Player player) {
+    VodControls(Activity activity, Player player, Host host) {
         super(activity);
         this.activity = activity;
         this.player = player;
+        this.host = host;
         setVisibility(GONE);
-        setPadding(dp(42), dp(28), dp(42), dp(24));
-        setBackground(Ui.fade(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                0xEF0D0A1B, 0x66100D21, 0x540B0815, 0xF20D0A1B));
     }
 
-    private int dp(int n) { return Ui.dp(activity, n); }
+    private int dp(float n) { return Ui.dp(activity, n); }
 
-    private void heading(LinearLayout column, String eyebrow, String title, String plot) {
-        column.addView(Ui.kicker(activity, eyebrow == null ? "" : eyebrow));
-        TextView name = Ui.display(activity, title, 34);
-        name.setMaxLines(2);
-        name.setEllipsize(TextUtils.TruncateAt.END);
+    // ---------- Peças ----------
+
+    /** Troca o que está na tela e devolve a área útil, longe das bordas. */
+    private FrameLayout page() {
+        line = null;
+        target = -1;
+        removeAllViews();
+        FrameLayout page = new FrameLayout(activity);
+        page.setPadding(dp(42), dp(28), dp(42), dp(24));
+        addView(page, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.CENTER));
+        setVisibility(VISIBLE);
+        return page;
+    }
+
+    /** O mesmo, sobre a imagem do título: a que está nos créditos ou já acabou. */
+    private FrameLayout page(String image) {
+        FrameLayout page = page();
+        setBackgroundColor(Ui.STAGE);
+        View shade = new View(activity);
+        shade.setBackground(Ui.fade(GradientDrawable.Orientation.LEFT_RIGHT, 0xF50A0916, 0xC70A0916, 0x4D0A0916));
+        addView(shade, 0, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.CENTER));
+        if (image == null) return page;
+        ImageView art = new ImageView(activity);
+        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        addView(art, 0, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.CENTER));
+        ImageLoader.load(art, image, dp(640), android.R.color.transparent, true);
+        return page;
+    }
+
+    /** Série ou "Filme", nome e sinopse. */
+    static LinearLayout heading(Activity a, String place, String title, String plot) {
+        LinearLayout column = Ui.column(a);
+        column.addView(Ui.kicker(a, place == null ? "Filme" : place));
+        TextView name = Ui.heading(a, title, 27);
         column.addView(name);
+        Ui.margins(name, 0, Ui.dp(a, 5), 0, 0);
         if (plot != null && !plot.isEmpty()) {
-            TextView synopsis = Ui.text(activity, plot, 15, Ui.TEXT, Ui.MEDIUM);
-            synopsis.setMaxWidth(dp(620));
+            TextView synopsis = Ui.text(a, plot, 14, Ui.TEXT, Ui.MEDIUM);
+            synopsis.setLineSpacing(0, Ui.lead(a, 1.35f));
+            synopsis.setMaxWidth(Ui.dp(a, 620));
             synopsis.setMaxLines(3);
             synopsis.setEllipsize(TextUtils.TruncateAt.END);
             column.addView(synopsis);
+            Ui.margins(synopsis, 0, Ui.dp(a, 8), 0, 0);
         }
+        return column;
     }
 
-    private TextView action(LinearLayout row, String label, boolean primary, Runnable callback) {
+    private TextView action(LinearLayout row, int icon, String label, boolean primary, Runnable callback) {
         TextView button = Ui.button(activity, label, primary);
+        if (icon != 0) Ui.label(button, icon, label);
         button.setOnClickListener(v -> callback.run());
-        row.addView(button, Ui.lp(Ui.WRAP, dp(42)));
-        Ui.margins(button, 0, 0, dp(9), 0);
+        row.addView(button);
         return button;
     }
 
-    void showPlayback(PlayQueue.Entry entry, Runnable close, Runnable episodes) {
-        removeAllViews();
-        target = -1;
-        LinearLayout header = Ui.column(activity);
-        String label = entry.subtitle == null ? "Filme" : entry.subtitle;
-        heading(header, label, entry.title, entry.plot);
-        addView(header, Ui.flp(Ui.MATCH, Ui.WRAP, Gravity.TOP));
-        LinearLayout bottom = Ui.column(activity);
-        progress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
-        progress.setMax(1000);
-        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.GOLD));
-        bottom.addView(progress, Ui.lp(Ui.MATCH, dp(8)));
-        timeline = Ui.chip(activity, "");
-        bottom.addView(timeline, Ui.lp(Ui.MATCH, dp(42)));
-        timeline.setOnClickListener(v -> {
-            if (target >= 0) player.seekTo(target);
-            target = -1;
-            update();
-        });
-        Ui.margins(timeline, 0, 0, 0, dp(10));
-        actions = Ui.row(activity);
+    // ---------- Durante o vídeo ----------
+
+    /** `list` é o nome da lista que a fila oferece ("Episódios", "Filmes"), ou null. */
+    void showPlayback(PlayQueue.Entry entry, String list) {
+        FrameLayout page = page();
+        setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, 0xEF0D0A1B, 0x66100D21, 0x540B0815, 0xF20D0A1B));
+        boolean touch = Ui.touch(activity);
+        LinearLayout header = Ui.row(activity);
+        header.setGravity(Gravity.TOP);
+        if (touch) header.addView(Ui.iconButton(activity, R.drawable.ic_back, "Voltar", host::leave));
+        header.addView(heading(activity, entry.place(), entry.name(), entry.plot), Ui.lp(0, Ui.WRAP, 1f));
+        page.addView(header, Ui.flp(Ui.MATCH, Ui.WRAP, Gravity.TOP));
+
+        LinearLayout bottom = Ui.column(activity), actions = Ui.row(activity);
+        line = new SeekLine(activity, this);
+        line.setOnFocusChangeListener((v, focused) -> update());
+        bottom.addView(line, Ui.lp(Ui.MATCH, Ui.tap(activity, 36)));
+        Ui.margins(line, 0, 0, 0, dp(8));
         bottom.addView(actions);
-        action(actions, "↶ 10 s", false, () -> skip(-10000));
-        play = action(actions, "", true, () -> {
-            if (player.getPlayWhenReady()) {
-                player.pause();
-                update();
-            } else {
-                player.play();
-                close.run();
-            }
-        });
-        action(actions, "10 s ↷", false, () -> skip(10000));
-        action(actions, "Áudio e legendas", false, this::settings);
-        if (episodes != null) action(actions, "Episódios", false, episodes);
-        addView(bottom, Ui.flp(Ui.MATCH, Ui.WRAP, Gravity.BOTTOM));
+        action(actions, R.drawable.ic_rewind, "10 s", false, () -> skip(-10000));
+        play = action(actions, R.drawable.ic_play, "Continuar", true, this::toggle);
+        pauseShown = false;
+        action(actions, R.drawable.ic_forward, "10 s", false, () -> skip(10000));
+        action(actions, 0, "Áudio e legendas", false, this::settings);
+        if (list != null) action(actions, 0, list, false, host::openList);
+        hint = Ui.text(activity, "", 12, Ui.SOFT, Ui.SEMI);
+        hint.setGravity(Gravity.END);
+        if (!touch) actions.addView(hint, Ui.lp(0, Ui.WRAP, 1f));
+        page.addView(bottom, Ui.flp(Ui.MATCH, Ui.WRAP, Gravity.BOTTOM));
         update();
-        setVisibility(VISIBLE);
         play.requestFocus();
     }
 
-    boolean isTimelineFocused() { return timeline != null && timeline.hasFocus(); }
-    boolean cancelSeek() {
-        if (target < 0) return false;
-        target = -1;
-        update();
-        return true;
+    private void toggle() {
+        if (player.getPlayWhenReady()) {
+            player.pause();
+            update();
+        } else {
+            player.play();
+            host.closeControls();
+        }
     }
-    private void skip(long amount) {
+
+    void skip(long amount) {
         if (player.isCurrentMediaItemSeekable()) player.seekTo(clamp(player.getCurrentPosition() + amount));
         update();
     }
-    void preview(long amount) {
-        if (player.isCurrentMediaItemSeekable()) {
-            target = clamp((target < 0 ? player.getCurrentPosition() : target) + amount);
-            update();
-        }
-    }
+
     private long clamp(long to) {
         long duration = player.getDuration();
-        return Math.max(0L, duration == C.TIME_UNSET ? to : Math.min(to, duration - 1000));
-    }
-    private static String clock(long millis) {
-        long s = Math.max(0, millis / 1000);
-        return s >= 3600 ? String.format(Locale.ROOT, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
-                : String.format(Locale.ROOT, "%02d:%02d", s / 60, s % 60);
-    }
-    void update() {
-        if (timeline == null) return;
-        String from = clock(player.getCurrentPosition());
-        long total = player.getDuration();
-        String duration = total == C.TIME_UNSET ? "" : " / " + clock(total);
-        long shown = target < 0 ? player.getCurrentPosition() : target;
-        progress.setVisibility(total > 0 ? VISIBLE : INVISIBLE);
-        if (total > 0) progress.setProgress((int) Math.min(1000, 1000d * shown / total));
-        timeline.setText(target < 0 ? from + duration + "     ·     ◀ ▶ para buscar" :
-                from + " → " + clock(target) + duration + "     ·     OK confirma");
-        play.setText(player.getPlayWhenReady() ? "Ⅱ Pausar" : "▶ Continuar");
+        return Math.max(0, duration == C.TIME_UNSET ? to : Math.min(to, duration - 1000));
     }
 
+    boolean isTimelineFocused() { return line != null && line.isFocused(); }
+
+    /** Setas na linha do tempo: anda com o ponto em escolha; o vídeo só vai para lá com OK. */
+    void preview(long amount) {
+        if (!player.isCurrentMediaItemSeekable()) return;
+        target = clamp((target < 0 ? player.getCurrentPosition() : target) + amount);
+        update();
+    }
+
+    /** Desiste do ponto em escolha; false quando não havia nenhum. */
+    boolean cancelSeek() {
+        if (target < 0) return false;
+        finish(false);
+        return true;
+    }
+
+    boolean choosing() { return target >= 0; }
+
+    @Override public void choose(float fraction) {
+        target = clamp((long) (fraction * player.getDuration()));
+        update();
+    }
+
+    @Override public void finish(boolean go) {
+        if (go && target >= 0) player.seekTo(target);
+        target = -1;
+        update();
+    }
+
+    /** Acompanha o vídeo; chamado duas vezes por segundo enquanto os controles estão na tela. */
+    void update() {
+        if (line == null) return;
+        long duration = player.getDuration(), shown = choosing() ? target : player.getCurrentPosition();
+        boolean seekable = duration > 0 && player.isCurrentMediaItemSeekable();
+        line.setVisibility(seekable ? VISIBLE : GONE);
+        if (seekable) line.show(shown, duration, choosing());
+        String help = choosing() ? "OK vai para " + SeekLine.clock(shown) + "  ·  VOLTAR cancela"
+                : line.isFocused() ? "Esquerda e direita escolhem o ponto" : "";
+        if (!help.contentEquals(hint.getText())) hint.setText(help);
+        if (pauseShown != player.getPlayWhenReady()) {
+            pauseShown = !pauseShown;
+            Ui.label(play, pauseShown ? R.drawable.ic_pause : R.drawable.ic_play, pauseShown ? "Pausar" : "Continuar");
+        }
+    }
+
+    // ---------- Áudio, legendas e velocidade ----------
+
     private void settings() {
-        new AlertDialog.Builder(activity).setTitle("Áudio, legendas e velocidade")
-                .setItems(new String[]{"Áudio", "Legendas", "Velocidade"}, (d, choice) -> {
-                    if (choice == 2) speed();
-                    else tracks(choice == 0 ? C.TRACK_TYPE_AUDIO : C.TRACK_TYPE_TEXT);
-                }).show();
+        Dialogs.choose(activity, "Áudio, legendas e velocidade", null, Arrays.asList("Áudio", "Legendas", "Velocidade"), choice -> {
+            if (choice == 2) speed();
+            else tracks(choice == 0 ? C.TRACK_TYPE_AUDIO : C.TRACK_TYPE_TEXT);
+        });
     }
 
     private void speed() {
-        float[] speeds = {0.75f, 1f, 1.25f, 1.5f, 2f};
-        int active = -1;
+        float[] speeds = {.75f, 1f, 1.25f, 1.5f, 2f};
+        int active = 1;
         for (int i = 0; i < speeds.length; i++) if (speeds[i] == player.getPlaybackParameters().speed) active = i;
-        new AlertDialog.Builder(activity).setTitle("Velocidade")
-                .setSingleChoiceItems(new String[]{"0,75×", "Normal", "1,25×", "1,5×", "2×"}, active, (d, i) -> {
-                    player.setPlaybackSpeed(speeds[i]);
-                    d.dismiss();
-                }).show();
+        Dialogs.choose(activity, "Velocidade", null, Arrays.asList("0,75×", "Normal", "1,25×", "1,5×", "2×"),
+                i -> player.setPlaybackSpeed(speeds[i]), active);
     }
 
     private void tracks(int type) {
         boolean subtitles = type == C.TRACK_TYPE_TEXT;
         List<TrackSelectionOverride> options = new ArrayList<>();
         List<String> labels = new ArrayList<>();
-        int active = -1;
+        int active = 0;
         if (subtitles) {
             options.add(null);
             labels.add("Desligadas");
-            active = 0;
         }
         for (Tracks.Group group : player.getCurrentTracks().getGroups()) {
             if (group.getType() != type) continue;
             for (int i = 0; i < group.length; i++) {
                 if (!group.isTrackSupported(i)) continue;
-                androidx.media3.common.Format format = group.getTrackFormat(i);
-                String name = format.language == null ? "" : Locale.forLanguageTag(format.language).getDisplayLanguage(new Locale("pt", "BR"));
-                if (format.label != null && !format.label.isEmpty()) name = format.label;
-                if (name.isEmpty() || "und".equals(name)) name = "Faixa " + (labels.size() + (subtitles ? 0 : 1));
+                String name = trackName(group.getTrackFormat(i));
+                if (name.isEmpty()) name = "Faixa " + (labels.size() + (subtitles ? 0 : 1));
                 if (labels.contains(name)) name += " · Faixa " + (labels.size() + 1);
                 if (group.isTrackSelected(i)) active = options.size();
                 options.add(new TrackSelectionOverride(group.getMediaTrackGroup(), i));
                 labels.add(name);
             }
         }
-        AlertDialog.Builder dialog = new AlertDialog.Builder(activity).setTitle(subtitles ? "Legendas" : "Áudio");
         if (options.size() == (subtitles ? 1 : 0)) {
-            dialog.setMessage(subtitles ? "Este vídeo não oferece legendas." : "Nenhuma faixa de áudio selecionável.")
-                    .setPositiveButton("Fechar", null).show();
+            Toast.makeText(activity, subtitles ? "Este vídeo não oferece legendas." : "Este vídeo só tem um áudio.", Toast.LENGTH_SHORT).show();
             return;
         }
-        dialog.setSingleChoiceItems(labels.toArray(new String[0]), active, (d, i) -> {
-            TrackSelectionOverride selection = options.get(i);
-            var builder = player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(type)
-                    .setTrackTypeDisabled(type, selection == null);
-            if (selection != null) builder.setOverrideForType(selection);
-            player.setTrackSelectionParameters(builder.build());
-            d.dismiss();
-        }).show();
+        Dialogs.choose(activity, subtitles ? "Legendas" : "Áudio", null, labels, i -> {
+            TrackSelectionOverride chosen = options.get(i);
+            TrackSelectionParameters.Builder selection = player.getTrackSelectionParameters().buildUpon()
+                    .clearOverridesOfType(type).setTrackTypeDisabled(type, chosen == null);
+            if (chosen != null) selection.setOverrideForType(chosen);
+            player.setTrackSelectionParameters(selection.build());
+        }, active);
     }
 
-    TextView showEnd(PlayQueue.Entry current, PlayQueue.Entry next, boolean seasonEnd,
-                     Runnable start, Runnable cancel, Runnable episodes) {
-        removeAllViews();
-        timeline = null;
-        target = -1;
-        LinearLayout body = Ui.column(activity);
-        body.setPadding(dp(8), dp(8), dp(8), dp(8));
-        ImageView art = new ImageView(activity);
-        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        if (!seasonEnd && next.image != null) {
-            ImageLoader.load(art, next.image, dp(640), android.R.color.transparent, true);
-            art.setAlpha(0.23f);
-            addView(art, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.CENTER));
-        }
-        if (seasonEnd) heading(body, "Você terminou a temporada " + current.season, current.seriesName, null);
-        else heading(body, "A seguir · " + next.subtitle, next.title, next.plot);
-        actions = Ui.row(activity);
+    /** Nome dado pelo arquivo; senão, o idioma em português. */
+    private static String trackName(Format format) {
+        if (format.label != null && !format.label.isEmpty()) return format.label;
+        if (format.language == null || "und".equals(format.language)) return "";
+        String name = Locale.forLanguageTag(format.language).getDisplayLanguage(new Locale("pt", "BR"));
+        return name.isEmpty() ? "" : Character.toUpperCase(name.charAt(0)) + name.substring(1);
+    }
+
+    // ---------- Fim: o que vem depois ----------
+
+    private TextView next;
+    private String nextLabel;
+
+    /** O próximo da fila, durante os créditos ou depois do fim. */
+    void showNext(PlayQueue.Entry current, PlayQueue.Entry coming, String list, boolean finished) {
+        FrameLayout page = page(TextUtils.isEmpty(coming.art) ? coming.image : coming.art);
+        boolean film = coming.seriesId == null;
+        nextLabel = film ? "Próximo filme" : coming.sameSeason(current) ? "Próximo episódio" : "Próxima temporada";
+        LinearLayout body = heading(activity, film ? "A seguir" : "A seguir · " + coming.episode, coming.name(), coming.plot), actions = Ui.row(activity);
         body.addView(actions);
-        Ui.margins(actions, 0, dp(16), 0, 0);
-        TextView primary;
-        if (seasonEnd) {
-            body.addView(Ui.text(activity, "O que achou da temporada?", 16, Ui.TEXT, Ui.BOLD), 3);
-            primary = rating(actions, current);
-            if (next != null) action(actions, "Começar temporada " + next.season, true, start);
-            similar(body, current);
-        } else {
-            primary = action(actions, "▶ Próximo episódio", true, start);
-            action(actions, "Ver créditos", false, cancel);
-            if (episodes != null) action(actions, "Episódios", false, episodes);
-        }
-        int width = seasonEnd ? Ui.MATCH : Math.max(dp(260), getWidth() * 2 / 3 - dp(84));
-        addView(body, Ui.flp(width, Ui.WRAP, Gravity.CENTER_VERTICAL | Gravity.START));
-        setVisibility(VISIBLE);
-        primary.requestFocus();
-        return primary;
+        Ui.margins(actions, 0, dp(18), 0, 0);
+        next = action(actions, R.drawable.ic_play, nextLabel, true, host::playNext);
+        action(actions, 0, finished ? "Voltar" : "Ver créditos", false, finished ? host::leave : host::closeControls);
+        if (list != null) action(actions, 0, list, false, host::openList);
+        page.addView(body, Ui.flp(dp(560), Ui.WRAP, Gravity.CENTER_VERTICAL | Gravity.START));
+        next.requestFocus();
     }
 
-    private TextView rating(LinearLayout row, PlayQueue.Entry entry) {
-        String key = entry.seriesId + ":" + entry.season;
-        var prefs = activity.getSharedPreferences("astral_season_ratings", Activity.MODE_PRIVATE);
-        String[] choices = {"Não curti", "Gostei", "Amei"};
-        List<TextView> buttons = new ArrayList<>();
-        TextView selected = null;
-        for (String choice : choices) {
-            TextView button = action(row, choice, false, () -> {
-                prefs.edit().putString(key, choice).apply();
-                for (TextView b : buttons) b.setActivated(choice.contentEquals(b.getText()));
-            });
-            if (choice.equals(prefs.getString(key, ""))) { button.setActivated(true); selected = button; }
-            buttons.add(button);
-        }
-        return selected == null ? buttons.get(1) : selected;
-    }
-
-    private void similar(LinearLayout body, PlayQueue.Entry entry) {
-        Catalog.Section section = Catalog.peek("series");
-        if (section == null || entry.genreMask == 0) return;
-        List<Item> picks = new ArrayList<>();
-        int samples = Math.min(256, section.all.size());
-        for (int i = 0; i < samples; i++) {
-            Item item = section.all.get((int) ((long) i * section.all.size() / samples));
-            if (item.id == null || item.id.equals(entry.seriesId)) continue;
-            int mask = item.metadataGenres >= 0 ? item.metadataGenres : Catalog.genreMask(item.genre);
-            if ((mask & entry.genreMask) == 0 || (mask & (1 << Catalog.EROTIC)) != 0) continue;
-            picks.add(item);
-            if (picks.size() == 4) break;
-        }
-        if (picks.isEmpty()) return;
-        TextView title = Ui.kicker(activity, "Porque você assistiu " + entry.seriesName);
-        body.addView(title);
-        Ui.margins(title, 0, dp(14), 0, dp(4));
-        LinearLayout suggestions = Ui.row(activity);
-        body.addView(suggestions);
-        for (Item item : picks) {
-            TextView b = action(suggestions, item.name, false, () -> { Nav.detail(activity, item); activity.finish(); });
-            b.setMaxWidth(dp(145));
-            b.setSingleLine(true);
-            b.setEllipsize(TextUtils.TruncateAt.END);
-        }
-    }
+    /** Quanto falta para o próximo começar sozinho. */
+    void countdown(long seconds) { next.setText(nextLabel + " · " + seconds + " s"); }
 
     void clear() {
-        timeline = null;
-        target = -1;
-        setVisibility(View.GONE);
-        removeAllViews();
+        page();
+        setVisibility(GONE);
     }
 }

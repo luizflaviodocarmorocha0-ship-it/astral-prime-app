@@ -8,162 +8,210 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Dados locais do aparelho: Minha lista (favoritos), progresso de filmes/episódios e o último
- * episódio visto de cada série. Cópia local (SharedPreferences privado, sem senha) da lista que
- * LibrarySync mantém igual em todos os aparelhos da conta; "s" marca o que o servidor já tem.
+ * O que a pessoa guarda na conta: Minha lista (títulos e canais), onde parou e o último episódio de cada série.
+ * É a cópia deste aparelho, sem senha; LibrarySync a mantém igual em todos. "s" marca o que o servidor já tem.
  */
-public final class Store {
+final class Store {
     private Store() { }
 
-    private static final String PREFS = "astral_prime_library";
-    private static final String K_FAV = "favorites";
-    private static final String K_PROGRESS = "progress";
-    private static final String K_SERIES = "series_last";
+    private static final String FAVORITES = "favorites", PROGRESS = "progress", LAST_EPISODES = "series_last";
     private static final int MAX_PROGRESS = 100;
 
-    private static SharedPreferences p(Context c) { return c.getApplicationContext().getSharedPreferences(PREFS+"_"+(Api.user()==null?"signed_out":Api.user()), Context.MODE_PRIVATE); }
+    /** Listas já lidas do aparelho: as telas consultam a cada passo do foco. */
+    private static final Map<String, JSONObject> loaded = new HashMap<>();
 
-    private static JSONObject obj(Context c, String k) {
-        try { return new JSONObject(p(c).getString(k, "{}")); } catch (Exception e) { return new JSONObject(); }
+    private static SharedPreferences prefs(Context c) {
+        return c.getApplicationContext().getSharedPreferences("astral_prime_library_" + (Api.user() == null ? "signed_out" : Api.user()), Context.MODE_PRIVATE);
     }
 
-    private static void put(Context c, String k, JSONObject o) { p(c).edit().putString(k, o.toString()).apply(); }
+    private static JSONObject read(Context c, String list) {
+        String place = Api.user() + "|" + list;
+        JSONObject all = loaded.get(place);
+        if (all != null) return all;
+        try { all = new JSONObject(prefs(c).getString(list, "{}")); } catch (JSONException e) { all = new JSONObject(); }
+        loaded.put(place, all);
+        return all;
+    }
+
+    private static void write(Context c, String list, JSONObject all) {
+        loaded.put(Api.user() + "|" + list, all);
+        prefs(c).edit().putString(list, all.toString()).apply();
+    }
+
+    private static List<JSONObject> newestFirst(JSONObject all) {
+        List<JSONObject> rows = new ArrayList<>();
+        for (Iterator<String> it = all.keys(); it.hasNext(); ) { JSONObject v = all.optJSONObject(it.next()); if (v != null) rows.add(v); }
+        Collections.sort(rows, (a, b) -> Long.compare(b.optLong("at"), a.optLong("at")));
+        return rows;
+    }
+
+    private static String text(String s) { return s == null ? "" : s; }
+    private static String orNull(String s) { return s == null || s.isEmpty() ? null : s; }
 
     // ---------- Minha lista ----------
 
-    public static boolean isFavorite(Context c, String type, String id) { return obj(c, K_FAV).has(type + ":" + id); }
+    static synchronized boolean isFavorite(Context c, String type, String id) { return read(c, FAVORITES).has(type + ":" + id); }
 
-    /** Alterna o item na Minha lista; devolve o novo estado. */
-    public static boolean toggleFavorite(Context c, Item it) {
-        JSONObject o = obj(c, K_FAV);
-        String k = it.key();
-        boolean now;
-        JSONObject changed = o.optJSONObject(k);
-        if (o.has(k)) { o.remove(k); now = false; }
-        else {
-            try {
-                JSONObject v = new JSONObject();
-                v.put("type", it.type); v.put("id", it.id); v.put("name", it.name);
-                v.put("image", it.image == null ? "" : it.image); v.put("ext", it.ext == null ? "" : it.ext);
-                v.put("num", it.num == null ? "" : it.num); v.put("cat", it.categoryId == null ? "" : it.categoryId);
-                v.put("at", System.currentTimeMillis());
-                o.put(k, v);
-                changed = v;
-            } catch (Exception ignore) { }
-            now = true;
-        }
-        put(c, K_FAV, o);
-        LibrarySync.pushFavorite(c, changed == null ? null : favoritePayload(changed), now);
-        return now;
-    }
-
-    public static List<Item> favorites(Context c, String type) {
+    /** Títulos ou canais guardados, do mais recente ao mais antigo. */
+    static synchronized List<Item> favorites(Context c, boolean channels) {
         List<Item> out = new ArrayList<>();
-        List<JSONObject> rows = sortedByAt(obj(c, K_FAV));
-        for (JSONObject v : rows) {
-            if (type != null && !type.equals(v.optString("type"))) continue;
+        for (JSONObject v : newestFirst(read(c, FAVORITES))) {
+            if ("live".equals(v.optString("type")) != channels) continue;
             Item it = new Item();
             it.type = v.optString("type"); it.id = v.optString("id"); it.name = v.optString("name");
-            it.image = emptyToNull(v.optString("image")); it.ext = emptyToNull(v.optString("ext"));
-            it.num = emptyToNull(v.optString("num")); it.categoryId = v.optString("cat", "");
+            it.image = orNull(v.optString("image")); it.ext = orNull(v.optString("ext")); it.categoryId = v.optString("cat");
             out.add(it);
         }
         return out;
     }
 
-    // ---------- Progresso ----------
-
-    public static final class Progress {
-        public String type, id, title, subtitle, image, ext, seriesId, categoryId;
-        public long pos, dur, at;
-        public float fraction() { return dur > 0 ? Math.max(0f, Math.min(1f, pos / (float) dur)) : 0f; }
-        public boolean finished() { return dur > 0 && pos >= dur * 0.92f; }
+    static void toggleFavorite(Context c, Item it) {
+        if (isFavorite(c, it.type, it.id)) removeFavorite(c, it.key()); else addFavorite(c, it);
     }
 
-    public static void saveProgress(Context c, PlayQueue.Entry e, long pos, long dur, boolean force) {
-        if (e == null || "live".equals(e.type) || dur <= 0 || pos < 0) return;
-        JSONObject o = obj(c, K_PROGRESS);
+    private static long lastAdded;
+
+    static synchronized void addFavorite(Context c, Item it) {
+        JSONObject all = read(c, FAVORITES), v = new JSONObject();
+        long now = lastAdded = Math.max(System.currentTimeMillis(), lastAdded + 1); // a hora também guarda a ordem
         try {
-            JSONObject v = new JSONObject();
-            v.put("type", e.type); v.put("id", e.id); v.put("title", e.title == null ? "" : e.title);
-            v.put("subtitle", e.subtitle == null ? "" : e.subtitle); v.put("image", e.image == null ? "" : e.image);
-            v.put("ext", e.ext == null ? "" : e.ext); v.put("series", e.seriesId == null ? "" : e.seriesId);
-            v.put("cat", e.categoryId == null ? "" : e.categoryId);
-            v.put("pos", pos); v.put("dur", dur); v.put("at", System.currentTimeMillis());
-            o.put(e.type + ":" + e.id, v);
-            trim(o, MAX_PROGRESS);
-        } catch (Exception ignore) { }
-        put(c, K_PROGRESS, o);
-        if (e.seriesId != null) {
-            JSONObject s = obj(c, K_SERIES);
-            try { s.put(e.seriesId, e.id); } catch (Exception ignore) { }
-            put(c, K_SERIES, s);
+            v.put("type", it.type).put("id", it.id).put("name", text(it.name)).put("image", text(it.image)).put("ext", text(it.ext))
+                    .put("cat", text(it.categoryId)).put("at", now);
+            all.put(it.key(), v);
+        } catch (JSONException e) { return; }
+        write(c, FAVORITES, all);
+        LibrarySync.saveFavorite(c, it.key(), payload(v), now);
+    }
+
+    static synchronized void removeFavorite(Context c, String key) {
+        JSONObject all = read(c, FAVORITES), v = all.optJSONObject(key);
+        if (v == null) return;
+        all.remove(key);
+        write(c, FAVORITES, all);
+        LibrarySync.removeFavorite(payload(v));
+    }
+
+    // ---------- Onde parou ----------
+
+    static final class Progress {
+        final String type, id, title, image, ext, seriesId, categoryId;
+        /** Nome da série e "T1 E2"; null nos filmes. */
+        final String series, episode;
+        final long pos, dur;
+
+        private Progress(JSONObject v) {
+            type = v.optString("type"); id = v.optString("id"); title = v.optString("title");
+            image = orNull(v.optString("image")); ext = orNull(v.optString("ext"));
+            seriesId = orNull(v.optString("series")); categoryId = v.optString("cat");
+            pos = v.optLong("pos"); dur = v.optLong("dur");
+            String place = v.optString("subtitle");
+            Matcher m = LOCAL_EPISODE.matcher(place);
+            boolean known = seriesId != null && m.matches();
+            series = seriesId == null ? null : known ? m.group(1) : place.isEmpty() ? title : place;
+            episode = seriesId == null ? null : known ? m.group(2) + (m.group(3) == null ? "" : " " + m.group(3)) : "";
         }
-        LibrarySync.pushProgress(c, e.type + ":" + e.id, force);
-    }
 
-    public static Progress progress(Context c, String type, String id) {
-        JSONObject v = obj(c, K_PROGRESS).optJSONObject(type + ":" + id);
-        return v == null ? null : toProgress(v);
-    }
+        float fraction() { return dur > 0 ? Math.max(0f, Math.min(1f, pos / (float) dur)) : 0f; }
+        /** Os créditos contam como visto; a regra é a mesma no site e na TV. */
+        boolean finished() { return dur > 0 && (dur - pos < 60000 || pos >= dur * .95f); }
+        /** Começado de verdade e ainda não terminado. */
+        boolean unfinished() { return pos >= 30000 && !finished(); }
 
-    /** Último episódio assistido da série (id do episódio) ou null. */
-    public static String lastEpisode(Context c, String seriesId) {
-        String v = obj(c, K_SERIES).optString(seriesId, "");
-        return v.isEmpty() ? null : v;
-    }
-
-    /** Continuar assistindo: itens começados e não terminados, do mais recente ao mais antigo. */
-    public static List<Progress> continueWatching(Context c) {
-        List<Progress> out = new ArrayList<>();
-        for (JSONObject v : sortedByAt(obj(c, K_PROGRESS))) {
-            Progress pr = toProgress(v);
-            if (pr.pos > 60000 && !pr.finished()) out.add(pr);
+        /** "T1 E2 · Batatinha frita 1, 2, 3", ou null nos filmes. */
+        private String place() {
+            if (seriesId == null) return null;
+            if (episode.isEmpty()) return title;
+            return title.isEmpty() || title.equals(series) ? episode : episode + " · " + title;
         }
+
+        /** "Round 6 · T1 E2 · Batatinha frita 1, 2, 3", ou o nome do filme. */
+        String label() { return seriesId == null ? Titles.display(title) : Titles.display(series) + " · " + place(); }
+
+        /** Cartão de Continuar assistindo. */
+        Item item() {
+            Item it = new Item();
+            it.type = type; it.id = id; it.name = seriesId == null ? title : series; it.subtitle = place();
+            it.image = image; it.ext = ext; it.seriesId = seriesId; it.categoryId = categoryId;
+            it.resumeMs = pos; it.progress = fraction();
+            return it;
+        }
+    }
+
+    static synchronized void saveProgress(Context c, PlayQueue.Entry e, long pos, long dur, boolean force) {
+        if (e == null || "live".equals(e.type) || dur <= 0 || pos < 0) return;
+        String key = e.type + ":" + e.id;
+        JSONObject all = read(c, PROGRESS);
+        try {
+            all.put(key, new JSONObject().put("type", e.type).put("id", e.id).put("title", text(e.title))
+                    .put("subtitle", e.seriesId == null ? "" : e.seriesName + " · " + e.episode)
+                    .put("image", text(e.image)).put("ext", text(e.ext)).put("series", text(e.seriesId)).put("cat", text(e.categoryId))
+                    .put("pos", pos).put("dur", dur).put("at", System.currentTimeMillis()));
+            if (e.seriesId != null) write(c, LAST_EPISODES, read(c, LAST_EPISODES).put(e.seriesId, e.id));
+        } catch (JSONException error) { return; }
+        trim(all);
+        write(c, PROGRESS, all);
+        LibrarySync.saveProgress(c, key, force);
+    }
+
+    static synchronized Progress progress(Context c, String type, String id) {
+        JSONObject v = read(c, PROGRESS).optJSONObject(type + ":" + id);
+        return v == null ? null : new Progress(v);
+    }
+
+    /** Onde retomar um filme ou episódio; 0 = do começo. */
+    static long savedPoint(Context c, String type, String id) {
+        Progress saved = progress(c, type, id);
+        return saved != null && saved.unfinished() ? saved.pos : 0;
+    }
+
+    /** Assistir continua de onde parou: cartão de Continuar assistindo, filme pela metade ou série já começada. */
+    static boolean resumes(Context c, Item it) {
+        if (it.resumeMs > 0) return true;
+        if ("series".equals(it.type)) return lastEpisode(c, it.id) != null;
+        return savedPoint(c, it.type, it.id) > 0;
+    }
+
+    /** Último episódio assistido da série, ou null. */
+    static synchronized String lastEpisode(Context c, String seriesId) { return orNull(read(c, LAST_EPISODES).optString(seriesId)); }
+
+    /** Continuar assistindo: do mais recente ao mais antigo, uma vez por filme ou série. */
+    static List<Item> resumable(Context c) {
+        List<Item> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Progress saved : history(c))
+            if (saved.unfinished() && out.size() < 20 && seen.add(saved.type + ":" + (saved.seriesId == null ? saved.id : saved.seriesId))) out.add(saved.item());
         return out;
     }
 
     /** Tudo que foi assistido na conta, do mais recente ao mais antigo. */
-    public static List<Progress> history(Context c) {
+    static synchronized List<Progress> history(Context c) {
         List<Progress> out = new ArrayList<>();
-        for (JSONObject v : sortedByAt(obj(c, K_PROGRESS))) out.add(toProgress(v));
+        for (JSONObject v : newestFirst(read(c, PROGRESS))) out.add(new Progress(v));
         return out;
     }
 
-    public static void clearHistory(Context c) { p(c).edit().remove(K_PROGRESS).remove(K_SERIES).apply(); LibrarySync.clearHistory(c); }
-
-    private static Progress toProgress(JSONObject v) {
-        Progress pr = new Progress();
-        pr.type = v.optString("type"); pr.id = v.optString("id"); pr.title = v.optString("title");
-        pr.subtitle = emptyToNull(v.optString("subtitle")); pr.image = emptyToNull(v.optString("image"));
-        pr.ext = emptyToNull(v.optString("ext")); pr.seriesId = emptyToNull(v.optString("series")); pr.categoryId = v.optString("cat", "");
-        pr.pos = v.optLong("pos"); pr.dur = v.optLong("dur"); pr.at = v.optLong("at");
-        return pr;
+    static synchronized void clearHistory(Context c) {
+        write(c, PROGRESS, new JSONObject());
+        write(c, LAST_EPISODES, new JSONObject());
+        LibrarySync.clearHistory();
     }
 
-    private static List<JSONObject> sortedByAt(JSONObject o) {
-        List<JSONObject> rows = new ArrayList<>();
-        Iterator<String> it = o.keys();
-        while (it.hasNext()) { JSONObject v = o.optJSONObject(it.next()); if (v != null) rows.add(v); }
-        java.util.Collections.sort(rows, (a, b) -> Long.compare(b.optLong("at"), a.optLong("at")));
-        return rows;
+    private static void trim(JSONObject all) {
+        if (all.length() <= MAX_PROGRESS) return;
+        List<JSONObject> rows = newestFirst(all);
+        for (JSONObject v : rows.subList(MAX_PROGRESS, rows.size())) all.remove(v.optString("type") + ":" + v.optString("id"));
     }
-
-    private static void trim(JSONObject o, int max) {
-        List<JSONObject> rows = sortedByAt(o);
-        for (int i = max; i < rows.size(); i++) {
-            JSONObject v = rows.get(i);
-            o.remove(v.optString("type") + ":" + v.optString("id"));
-        }
-    }
-
-    private static String emptyToNull(String s) { return s == null || s.isEmpty() ? null : s; }
 
     // ---------- Sincronização entre aparelhos (chamada por LibrarySync) ----------
 
@@ -171,7 +219,7 @@ public final class Store {
     private static final Pattern LOCAL_EPISODE = Pattern.compile("^(.*) · (T\\d+|Especial)(?: · (E\\S+))?$");
     private static final Pattern SHARED_EPISODE = Pattern.compile("^(T\\d+|Especial)(?: (E\\S+))? · (.+)$");
 
-    private static JSONObject favoritePayload(JSONObject v) {
+    private static JSONObject payload(JSONObject v) {
         try {
             return new JSONObject().put("type", v.optString("type")).put("id", v.optString("id")).put("name", v.optString("name"))
                     .put("image", v.optString("image")).put("ext", v.optString("ext")).put("category_id", v.optString("cat"));
@@ -179,43 +227,47 @@ public final class Store {
     }
 
     private static JSONObject progressPayload(JSONObject v) {
+        JSONObject out = payload(v);
+        if (out == null) return null;
         try {
-            JSONObject o = favoritePayload(v);
-            String title = v.optString("title"), series = v.optString("series");
-            if (o == null) return null;
-            o.put("name", title).put("position", v.optLong("pos") / 1000).put("duration", v.optLong("dur") / 1000);
-            if (series.isEmpty()) return o;
-            String subtitle = v.optString("subtitle");
+            String title = v.optString("title"), series = v.optString("series"), subtitle = v.optString("subtitle");
+            out.put("name", title).put("position", v.optLong("pos") / 1000).put("duration", v.optLong("dur") / 1000);
+            if (series.isEmpty()) return out;
             Matcher m = LOCAL_EPISODE.matcher(subtitle);
-            o.put("id", series).put("episodeId", v.optString("id"));
-            if (m.matches()) o.put("seriesName", m.group(1)).put("name", m.group(2) + (m.group(3) == null ? "" : " " + m.group(3)) + " · " + title);
-            else o.put("seriesName", subtitle.isEmpty() ? title : subtitle);
-            return o;
+            out.put("id", series).put("episodeId", v.optString("id"));
+            if (m.matches()) return out.put("seriesName", m.group(1)).put("name", m.group(2) + (m.group(3) == null ? "" : " " + m.group(3)) + " · " + title);
+            return out.put("seriesName", subtitle.isEmpty() ? title : subtitle);
         } catch (JSONException e) { return null; }
     }
 
-    static JSONObject progressPayload(Context c, String key) {
-        JSONObject v = obj(c, K_PROGRESS).optJSONObject(key);
+    static synchronized JSONObject progressPayload(Context c, String key) {
+        JSONObject v = read(c, PROGRESS).optJSONObject(key);
         return v == null ? null : progressPayload(v);
     }
 
-    /** O servidor confirmou este ponto (se ele não mudou desde o envio). */
-    static void markSynced(Context c, String key, long sentAt) {
-        JSONObject all = obj(c, K_PROGRESS), v = all.optJSONObject(key);
+    static void progressSynced(Context c, String key, long sentAt) { synced(c, PROGRESS, key, sentAt); }
+    static void favoriteSynced(Context c, String key, long sentAt) { synced(c, FAVORITES, key, sentAt); }
+
+    /**
+     * O servidor confirmou o que foi enviado, se não mudou desde então. Sem essa marca, um favorito tirado em
+     * outro aparelho seria mandado de novo por este e voltaria para a lista.
+     */
+    private static synchronized void synced(Context c, String list, String key, long sentAt) {
+        JSONObject all = read(c, list), v = all.optJSONObject(key);
         if (v == null || v.optLong("at") > sentAt) return;
         try { v.put("s", 1); } catch (JSONException e) { return; }
-        put(c, K_PROGRESS, all);
+        write(c, list, all);
     }
 
     /** O que este aparelho ainda não enviou, com a idade de cada item (o relógio da TV pode estar errado). */
-    static JSONObject pending(Context c, long now) {
+    static synchronized JSONObject pending(Context c, long now) {
         JSONObject out = new JSONObject();
         JSONArray history = new JSONArray(), favorites = new JSONArray();
         try {
-            for (JSONObject v : sortedByAt(obj(c, K_PROGRESS))) add(history, v, progressPayload(v), now);
-            for (JSONObject v : sortedByAt(obj(c, K_FAV))) add(favorites, v, favoritePayload(v), now);
+            for (JSONObject v : newestFirst(read(c, PROGRESS))) add(history, v, progressPayload(v), now);
+            for (JSONObject v : newestFirst(read(c, FAVORITES))) add(favorites, v, payload(v), now);
             out.put("action", "sync").put("history", history).put("favorites", favorites);
-        } catch (JSONException ignored) { }
+        } catch (JSONException ignored) { /* vai na próxima */ }
         return out;
     }
 
@@ -225,36 +277,29 @@ public final class Store {
     }
 
     /** Troca a cópia local pela lista única do servidor. Devolve true se algo mudou. */
-    static boolean merge(Context c, JSONObject remote, long started) {
+    static synchronized boolean merge(Context c, JSONObject remote, long started) {
         JSONArray history = remote.optJSONArray("history"), favorites = remote.optJSONArray("favorites");
         if (history == null || favorites == null) return false;
+        JSONObject oldProgress = read(c, PROGRESS), oldFavorites = read(c, FAVORITES);
+        String before = mark(oldProgress, oldFavorites);
         long skew = System.currentTimeMillis() - remote.optLong("now");
-        JSONObject oldProgress = obj(c, K_PROGRESS), oldFavorites = obj(c, K_FAV);
-        JSONObject progress = new JSONObject(), favs = new JSONObject(), series = obj(c, K_SERIES), last = new JSONObject();
+        JSONObject progress = new JSONObject(), saved = new JSONObject(), episodes = read(c, LAST_EPISODES), newest = new JSONObject();
         try {
             for (int i = 0; i < history.length(); i++) {
                 JSONObject r = history.optJSONObject(i);
                 if (r == null || r.optDouble("duration", 0) <= 0 || !r.optString("type").matches("movie|series")) continue;
                 boolean episode = !r.optString("episodeId").isEmpty();
-                String id = episode ? r.optString("episodeId") : r.optString("id"), key = r.optString("type") + ":" + id;
+                String title = r.optString("id"), id = episode ? r.optString("episodeId") : title, key = r.optString("type") + ":" + id;
                 JSONObject v = oldProgress.optJSONObject(key);
                 if (v == null) {
                     // Título adulto visto em outro aparelho não aparece na TV da sala.
                     if (r.optBoolean("adult")) continue;
-                    String name = r.optString("name"), title = name, subtitle = "";
-                    if (episode) {
-                        Matcher m = SHARED_EPISODE.matcher(name);
-                        subtitle = r.optString("seriesName", name);
-                        if (m.matches()) { title = m.group(3); subtitle += " · " + m.group(1) + (m.group(2) == null ? "" : " · " + m.group(2)); }
-                    }
-                    v = new JSONObject().put("type", r.optString("type")).put("id", id).put("title", title).put("subtitle", subtitle)
-                            .put("image", r.optString("image")).put("ext", r.optString("ext")).put("series", episode ? r.optString("id") : "");
+                    v = arrived(r, id, episode);
                 }
                 if (!r.optString("category_id").isEmpty()) v.put("cat", r.optString("category_id"));
                 long at = r.optLong("at") + skew;
-                v.put("pos", Math.round(r.optDouble("position", 0) * 1000)).put("dur", Math.round(r.optDouble("duration") * 1000)).put("at", at).put("s", 1);
-                progress.put(key, v);
-                if (episode && at >= last.optLong(r.optString("id"))) { last.put(r.optString("id"), at); series.put(r.optString("id"), id); }
+                progress.put(key, v.put("pos", Math.round(r.optDouble("position", 0) * 1000)).put("dur", Math.round(r.optDouble("duration") * 1000)).put("at", at).put("s", 1));
+                if (episode && at >= newest.optLong(title)) { newest.put(title, at); episodes.put(title, id); }
             }
             for (int i = 0; i < favorites.length(); i++) {
                 JSONObject r = favorites.optJSONObject(i);
@@ -264,23 +309,38 @@ public final class Store {
                 if (v == null) {
                     if (r.optBoolean("adult")) continue;
                     v = new JSONObject().put("type", r.optString("type")).put("id", r.optString("id")).put("name", r.optString("name"))
-                            .put("image", r.optString("image")).put("ext", r.optString("ext")).put("num", "").put("cat", r.optString("category_id"));
+                            .put("image", r.optString("image")).put("ext", r.optString("ext")).put("cat", r.optString("category_id"));
                 }
-                favs.put(key, v.put("at", r.optLong("at") + skew).put("s", 1));
+                saved.put(key, v.put("at", r.optLong("at") + skew).put("s", 1));
             }
             keepNewer(oldProgress, progress, started);
-            keepNewer(oldFavorites, favs, started);
-        } catch (JSONException e) { return false; }
-        trim(progress, MAX_PROGRESS);
-        String before = mark(obj(c, K_PROGRESS), obj(c, K_FAV));
-        p(c).edit().putString(K_PROGRESS, progress.toString()).putString(K_FAV, favs.toString()).putString(K_SERIES, series.toString()).apply();
-        return !before.equals(mark(progress, favs));
+            keepNewer(oldFavorites, saved, started);
+        } catch (JSONException e) {
+            loaded.clear(); // volta ao que está gravado
+            return false;
+        }
+        trim(progress);
+        write(c, PROGRESS, progress);
+        write(c, FAVORITES, saved);
+        write(c, LAST_EPISODES, episodes);
+        return !before.equals(mark(progress, saved));
+    }
+
+    /** Ponto que veio de outro aparelho, no formato deste app. */
+    private static JSONObject arrived(JSONObject r, String id, boolean episode) throws JSONException {
+        String title = r.optString("name"), subtitle = "";
+        if (episode) {
+            Matcher m = SHARED_EPISODE.matcher(title);
+            subtitle = r.optString("seriesName", title);
+            if (m.matches()) { title = m.group(3); subtitle += " · " + m.group(1) + (m.group(2) == null ? "" : " · " + m.group(2)); }
+        }
+        return new JSONObject().put("type", r.optString("type")).put("id", id).put("title", title).put("subtitle", subtitle)
+                .put("image", r.optString("image")).put("ext", r.optString("ext")).put("series", episode ? r.optString("id") : "");
     }
 
     /** Só o que foi salvo durante a consulta ainda não está na resposta. */
     private static void keepNewer(JSONObject local, JSONObject merged, long started) throws JSONException {
-        Iterator<String> it = local.keys();
-        while (it.hasNext()) {
+        for (Iterator<String> it = local.keys(); it.hasNext(); ) {
             String key = it.next();
             JSONObject v = local.optJSONObject(key);
             if (v != null && !v.has("s") && v.optLong("at") >= started) merged.put(key, v);
@@ -289,15 +349,15 @@ public final class Store {
 
     private static String mark(JSONObject progress, JSONObject favorites) {
         StringBuilder out = new StringBuilder();
-        for (JSONObject v : sortedByAt(progress)) out.append(v.optString("type")).append(v.optString("id")).append(':').append(v.optLong("pos") / 1000).append(' ');
+        for (JSONObject v : newestFirst(progress)) out.append(v.optString("type")).append(v.optString("id")).append(':').append(v.optLong("pos") / 1000).append(' ');
         out.append('|');
-        for (JSONObject v : sortedByAt(favorites)) out.append(v.optString("type")).append(v.optString("id")).append(' ');
+        for (JSONObject v : newestFirst(favorites)) out.append(v.optString("type")).append(v.optString("id")).append(' ');
         return out.toString();
     }
 
     // ---------- Conteúdo adulto (desbloqueio só enquanto o app está aberto) ----------
 
-    private static volatile boolean adultUnlocked = false;
-    public static boolean adultUnlocked() { return adultUnlocked; }
-    public static void setAdultUnlocked(boolean b) { adultUnlocked = b; }
+    private static volatile boolean adultUnlocked;
+    static boolean adultUnlocked() { return adultUnlocked; }
+    static void setAdultUnlocked(boolean unlocked) { adultUnlocked = unlocked; }
 }

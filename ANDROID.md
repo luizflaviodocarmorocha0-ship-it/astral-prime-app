@@ -1,59 +1,56 @@
-# Astral Prime — app Android (APK) para TV Box / Fire Stick
+# Astral Prime para Android — arquitetura
 
-App **nativo** (sem WebView) feito para controle remoto. O conteúdo vem do próprio site
-**astralprime.com.br** pelas mesmas rotas públicas que o player web usa — o site não é alterado,
-publicado nem executado por este projeto.
+Aplicativo nativo (sem WebView) para celular, tablet, Android TV, TV Box, Fire Stick e Mi Stick. É um pacote só:
+`br.com.astralprime`, Android 5.1 ou mais novo. Tudo vem de `https://astralprime.com.br`, pelas mesmas rotas do site.
 
-## Fluxo
-1. **Login nativo** (usuário + senha) → `POST /api/login` com o header `Origin` do domínio (exigência de
-   CSRF do servidor); o cookie `vla_session` fica em memória. Credenciais salvas em `SharedPreferences`
-   privado → **auto-login** nas próximas aberturas; se a sessão (6h) expira, o app re-loga sozinho.
-2. **Home**: menu (Canais, Filmes, Séries, Buscar, Sair) | categorias | grade de conteúdo.
-   Catálogo: `/api/catalog?tipo=…` (+ `&sub=categorias`), lido em streaming. Categorias adultas vão por último
-   e ficam fora de "Todos".
-3. **Detalhe** (filme/série): `/api/info`. Série: abas de temporada + lista de episódios.
-4. **Player nativo** (Media3/ExoPlayer): `/api/play` → toca pela rota do proxy `/media` do site (com o cookie
-   só para o próprio domínio) e cai para a URL direta se falhar. HLS, MPEG-TS ao vivo e MP4/MKV.
+## Caminho do cliente
 
-## Controle remoto
-- Setas navegam; OK abre; Voltar sobe um nível (grade → categorias → menu → "voltar de novo para sair").
-- Ao voltar para uma lista, o foco retorna ao último item; o foco não "escapa" no fim das listas.
-- Canal ao vivo: **▲/▼** (ou CH+/CH-) troca de canal; OK mostra o nome.
-- Filme/série: **◀/▶** ±10 s; OK pausa; ▲/▼ mostra os controles; série toca o próximo episódio sozinha.
-- Botão Menu/Buscar do controle abre a busca.
+1. **Entrada** (`LoginActivity`, `LoginScreens`): usuário e senha, `POST /api/login`. A senha fica cifrada no aparelho e a
+   próxima abertura entra direto. A tela de carregamento acompanha o andamento real (`CatalogPreload`).
+2. **Início** (`HomeActivity`): menu no alto (`TopMenu`), relógio do teste grátis (`TrialClock`) e uma tela por seção:
+   `HomeScreen`, `ChannelsScreen`, `VodScreen` (Filmes e Séries), `KidsScreen`, `SearchScreen` e `AccountScreen` (Perfil).
+3. **Ficha** (`DetailActivity`): sinopse, elenco, classificação e logo oficiais, versões, temporadas (`EpisodeStrip`) e coletâneas.
+4. **Player** (`VideoActivity`, Media3): `VodControls` e `SeekLine` para filmes e episódios, `LiveOverlay` para canais,
+   `NumberZap` para digitar o número, `StandbyView` depois de 10 minutos em pausa.
+
+## Regras iguais em todos os aparelhos
+
+- **Canais** (nomes, categorias, regiões, qualidades): `Channels`, `Logos` e `CategoryNames` seguem `public/shared/channels.js`.
+- **Catálogo** (fileiras, Infantil, coletâneas, versões): `Catalog`, `Shelves` e `Franchises` seguem `public/shared/catalog.js`.
+- **Onde parou, Minha lista e canais recentes**: `Store` guarda no aparelho e `LibrarySync` troca com `/api/library`.
+
+Mudou uma regra no site, muda aqui também. Os dois arquivos compartilhados ficam no repositório do servidor.
+
+## Controle remoto e toque
+
+- `TvRecyclerView` é a base das listas: lembra o último item, não deixa o foco escapar e mantém visível o item em foco.
+- `Rows` são as fileiras de cartões; `Hero` é o destaque que acompanha o cartão em foco.
+- `Ui.touch` diz se o aparelho é de toque; `Ui.tap` aumenta os alvos no celular; `StageActivity` cuida da tela cheia,
+  do toque ao lado do botão e do teclado. No celular o pagamento abre no navegador; na TV aparece o QR Code.
+- `DevicePerformance`: aparelho com pouca memória usa reservas menores e, na qualidade automática, canal em 4K só toca em
+  aparelho com tela 4K e decodificador próprio.
 
 ## Compilar
-Pré-requisitos: JDK 17 e Android SDK (platform android-34 + build-tools 34.0.0); `sdk.dir` em `local.properties`.
 
+JDK 17, Android SDK 34 e `sdk.dir` em `local.properties`:
+
+```powershell
+.\gradlew.bat assembleRelease
 ```
-cd android-app
-./gradlew assembleRelease
-```
 
-APK em `app/build/outputs/apk/release/app-release.apk` (cópia: `AstralPrime-v2.0.apk`, ~1,4 MB).
-O release é otimizado (R8) e assinado com a chave debug local — por isso instala **por cima** das versões
-anteriores. Para a Play Store seria necessária uma chave de release própria (fora do escopo).
+O APK sai em `app/build/outputs/apk/release/app-release.apk`, otimizado (R8) e assinado com a chave debug deste computador.
+**É a mesma chave desde a primeira versão: com outra, ninguém consegue atualizar por cima.** Guarde uma cópia de
+`%USERPROFILE%\.android\debug.keystore`.
 
-## Distribuição
-Repo público `luizflaviodocarmorocha0-ship-it/astral-prime-app` (só o APK). Link permanente da última versão:
-`https://github.com/luizflaviodocarmorocha0-ship-it/astral-prime-app/releases/latest/download/AstralPrime.apk`
-Para atualizar: nova Release com o asset sempre chamado `AstralPrime.apk`.
+Teste com um servidor local: `-PapSite=http://10.0.2.2:4199`. Esse APK aceita conexão sem HTTPS e nunca deve ser publicado.
 
-## Estrutura
-- `Api.java` — cliente da API do site, re-login, parser em streaming.
-- `LoginActivity` · `HomeActivity` · `DetailActivity` · `VideoActivity` — telas.
-- `TvRecyclerView` — lista/grade com memória de foco para D-pad. `ImageLoader` — imagens com cache e redução.
-- `PlayQueue` — fila do player (zapping de canais / próximo episódio).
-- Dependências: `androidx.media3` (exoplayer, hls, ui) 1.4.1 e `androidx.recyclerview` 1.3.2.
+## Publicar
 
-## Limitações conhecidas
-- Testado em celular Android 14 com teclas D-pad simuladas; falta o teste em Fire Stick/TV Box real.
-- Áudio AC3/EAC3 depende do aparelho (Fire TV costuma suportar; alguns celulares não).
-- Android 5.1 (Fire OS 5) é suportado pelo `minSdk 22`, mas não foi testado.
+1. Aumente `versionCode` (e `versionName`) em `app/build.gradle` e gere o APK.
+2. Copie para `vla-player/downloads/astral-prime-tv.apk`, no repositório do servidor, e publique o servidor.
+3. O endereço é sempre `https://astralprime.com.br/baixar/astral-prime-tv.apk`. Limpe a CDN e confira o SHA-256.
 
-## Build local de 04/12/2026
+## Limites conhecidos
 
-- Fonte recuperada da pasta `REA/android-app`. O Git remoto continha apenas o README, com APKs disponíveis nas Releases v1.1 e v2.0.
-- `assembleRelease lintRelease` concluído com zero erros e 81 avisos de lint. Pacote `br.com.astralprime`, versão 2.0 (código 3), Android mínimo 5.1. Entradas de celular e TV confirmadas no APK.
-- Assinatura debug verificada e igual à do APK v2.0 local anterior. O emulador x86_64 não iniciou porque o driver de aceleração não está instalado. Instalação, login Flow, reprodução e navegação em aparelhos reais ainda precisam de homologação.
-- Antes de distribuir, validar canal, filme e episódio com uma conta de espectador, navegação D-pad no Fire Stick e toque no celular. Revisar o armazenamento da senha e a assinatura de distribuição.
+- Som AC3/EAC3 depende do aparelho; em TV de duas caixas o app mistura os canais para a fala não sumir.
+- A homologação em aparelhos reais segue a lista de [HOMOLOGACAO-TV.md](HOMOLOGACAO-TV.md).

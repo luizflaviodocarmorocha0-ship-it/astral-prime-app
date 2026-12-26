@@ -11,6 +11,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -40,7 +42,7 @@ public class NumberZap extends FrameLayout {
         box.setPadding(Ui.dp(c, 18), Ui.dp(c, 8), Ui.dp(c, 18), Ui.dp(c, 8));
         box.setBackground(Ui.round(0xFF1A1636, Ui.dp(c, 12), Ui.GOLD, Ui.dp(c, 2)));
         box.addView(Ui.text(c, "Canal", 14, Ui.MUTED, Ui.BOLD), Ui.lp(0, Ui.WRAP, 1f));
-        digitsView = Ui.text(c, "", 50, Ui.GOLD, Ui.DISPLAY);
+        digitsView = Ui.text(c, "", 50, Ui.GOLD, Ui.HEAVY);
         box.addView(digitsView);
         panel.addView(box, Ui.lp(Ui.MATCH, Ui.WRAP));
 
@@ -77,8 +79,8 @@ public class NumberZap extends FrameLayout {
 
     private List<Channels.Channel> matches() {
         Channels.Lineup l = Channels.current();
-        if (l == null) return java.util.Collections.emptyList();
-        List<Channels.Channel> visible = new java.util.ArrayList<>();
+        if (l == null) return Collections.emptyList();
+        List<Channels.Channel> visible = new ArrayList<>();
         for (Channels.Channel channel : l.startingWith(digits))
             if (canTune(channel)) visible.add(channel);
         return visible;
@@ -101,12 +103,12 @@ public class NumberZap extends FrameLayout {
             LinearLayout row = Ui.row(c);
             row.setPadding(Ui.dp(c, 10), Ui.dp(c, 7), Ui.dp(c, 10), Ui.dp(c, 7));
             row.setBackground(ch == target ? Ui.round(0xFF221D45, Ui.dp(c, 9), Ui.GOLD, Ui.dp(c, 2)) : Ui.round(0xFF17142F, Ui.dp(c, 9)));
-            TextView num = Ui.text(c, String.valueOf(ch.number), 18, ch == target ? Ui.GOLD : Ui.TEXT, Ui.DISPLAY);
+            TextView num = Ui.text(c, String.valueOf(ch.number), 18, ch == target ? Ui.GOLD : Ui.TEXT, Ui.HEAVY);
             row.addView(num, Ui.lp(Ui.dp(c, 52), Ui.WRAP));
             FrameLayout tile = new FrameLayout(c);
             int color = Channels.bucket(ch.bucket).color;
-            tile.setBackground(Ui.round(ChannelCard.darker(color), Ui.dp(c, 6)));
-            TextView ini = Ui.text(c, Logos.initials(ch.name), 11, color, Ui.DISPLAY);
+            tile.setBackground(Ui.round(Ui.darker(color), Ui.dp(c, 6)));
+            TextView ini = Ui.text(c, Logos.initials(ch.name), 11, color, Ui.HEAVY);
             ini.setGravity(Gravity.CENTER);
             tile.addView(ini, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.CENTER));
             if (ch.logo != null) {
@@ -127,8 +129,14 @@ public class NumberZap extends FrameLayout {
             prog.setEllipsize(TextUtils.TruncateAt.END);
             String id = ch.variants.get(0).item.id;
             Epg.Program cur = Epg.now(Epg.cached(id), System.currentTimeMillis());
+            prog.setVisibility(cur == null ? GONE : VISIBLE);
             if (cur != null) prog.setText(cur.title);
-            else Epg.load(id, (cid, programs) -> { Epg.Program p = Epg.now(programs, System.currentTimeMillis()); if (p != null) prog.setText(p.title); });
+            else Epg.load(id, (cid, programs) -> {
+                Epg.Program p = Epg.now(programs, System.currentTimeMillis());
+                if (p == null) return;
+                prog.setText(p.title);
+                prog.setVisibility(VISIBLE);
+            });
             col.addView(name);
             col.addView(prog);
             LinearLayout.LayoutParams cp = Ui.lp(0, Ui.WRAP, 1f);

@@ -1,6 +1,9 @@
 package br.com.astralprime;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
@@ -53,20 +56,21 @@ final class ChannelPreview extends LinearLayout {
 
         AspectRatioFrameLayout video = new AspectRatioFrameLayout(c);
         video.setAspectRatio(16f / 9);
-        video.setBackground(Ui.fade(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                0xFF1C173D, 0xFF202953, 0xFF0D0A20));
+        GradientDrawable stage = Ui.fade(GradientDrawable.Orientation.TL_BR, 0xFF2A2160, Ui.PANEL, Ui.BG);
+        stage.setCornerRadius(dp(12));
+        video.setBackground(stage);
+        video.setClipToOutline(true);
         addView(video, Ui.lp(Ui.MATCH, Ui.WRAP));
         playerView = new PlayerView(c);
         playerView.setUseController(false);
-        playerView.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT);
+        playerView.setShutterBackgroundColor(Color.TRANSPARENT);
         playerView.setFocusable(false);
         playerView.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
         playerView.setVisibility(INVISIBLE);
         video.addView(playerView, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.CENTER));
 
         cover = new View(c);
-        cover.setBackground(Ui.fade(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                0xFF282044, 0xFF202F55, 0xFF100D23));
+        cover.setBackground(Ui.fade(GradientDrawable.Orientation.TL_BR, 0xFF2F2668, 0xFF1A1739, Ui.BG));
         video.addView(cover, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.CENTER));
         monogram = text(28, Ui.GOLD);
         monogram.setGravity(Gravity.CENTER);
@@ -76,6 +80,7 @@ final class ChannelPreview extends LinearLayout {
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         video.addView(logo, Ui.flp(dp(90), dp(56), Gravity.CENTER));
         label = Ui.badge(c, "", false);
+        label.setBackground(Ui.round(Ui.LIVE, dp(6)));
         FrameLayout.LayoutParams lp = Ui.flp(Ui.WRAP, Ui.WRAP, Gravity.TOP | Gravity.START);
         lp.setMargins(dp(9), dp(8), 0, 0);
         video.addView(label, lp);
@@ -85,16 +90,16 @@ final class ChannelPreview extends LinearLayout {
         video.addView(quality, qp);
 
         LinearLayout meta = Ui.row(c);
-        addView(meta, Ui.lp(Ui.MATCH, Ui.WRAP));
+        addView(meta, Ui.lp(Ui.WRAP, Ui.WRAP));
         Ui.margins(meta, 0, dp(10), 0, dp(3));
         number = text(18, Ui.GOLD);
         channel = text(16, Ui.TEXT);
         area = text(11, Ui.MUTED);
         meta.addView(number);
-        meta.addView(channel, Ui.lp(0, Ui.WRAP, 1f));
+        meta.addView(channel, Ui.lp(Ui.WRAP, Ui.WRAP, 1f)); // comprido demais, encolhe para a região caber
         meta.addView(area);
-        Ui.margins(channel, dp(6), 0, dp(6), 0);
-        program = Ui.display(c, "", 27);
+        Ui.margins(channel, dp(8), 0, dp(8), 0);
+        program = Ui.heading(c, "", 24);
         program.setMaxLines(2);
         program.setEllipsize(TextUtils.TruncateAt.END);
         addView(program);
@@ -103,7 +108,7 @@ final class ChannelPreview extends LinearLayout {
         end = text(11, Ui.TEXT);
         progress = new ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(1000);
-        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.GOLD));
+        progress.setProgressTintList(ColorStateList.valueOf(Ui.GOLD));
         timing.addView(start);
         timing.addView(progress, Ui.lp(0, dp(8), 1f));
         Ui.margins(progress, dp(8), 0, dp(8), 0);
@@ -124,7 +129,7 @@ final class ChannelPreview extends LinearLayout {
 
     private TextView scheduleLine() {
         TextView line = text(13, Ui.TEXT);
-        line.setPadding(0, dp(6), 0, dp(6));
+        line.setPadding(0, dp(7), 0, 0);
         addView(line, Ui.lp(Ui.MATCH, Ui.WRAP));
         return line;
     }
@@ -133,7 +138,7 @@ final class ChannelPreview extends LinearLayout {
         stop();
         selected = item;
         selectedRow = row;
-        previewAllowed = allowVideo;
+        previewAllowed = allowVideo && Api.severalScreens; // com uma tela só, a prévia derrubaria quem está assistindo
         fallbackLogo = art;
         setVisibility(VISIBLE);
         number.setText(item.num);

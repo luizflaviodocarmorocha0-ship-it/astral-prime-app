@@ -31,7 +31,6 @@ final class TitlePreview extends FrameLayout {
     private final PlayerView surface;
     private ExoPlayer player;
     private Item current;
-    private JSONObject details;
     private int generation;
 
     TitlePreview(Context context) {
@@ -48,32 +47,27 @@ final class TitlePreview extends FrameLayout {
         if (current != null && current.key().equals(item.key())) return;
         stop();
         current = item;
-        details = null;
-        if (!"movie".equals(item.type) && !"series".equals(item.type)) return;
-        if (!DevicePerformance.allowsVideoPreview(getContext())) return;
         schedule();
     }
 
-    void details(Item item, JSONObject info) {
-        if (current != null && current.key().equals(item.key())) details = info;
+    /** Numa conta de uma tela só, a prévia derrubaria quem está assistindo em outro aparelho. */
+    private boolean allowed(Item item) {
+        return ("movie".equals(item.type) || "series".equals(item.type)) && item.id != null && item.id.matches("[0-9]{1,12}")
+                && Api.severalScreens && DevicePerformance.allowsVideoPreview(getContext());
     }
 
     private void schedule() {
         Item item = current;
-        if (item == null || item.id == null || !item.id.matches("[0-9]{1,12}") || work.isShutdown()
-                || !DevicePerformance.allowsVideoPreview(getContext())
-                || (!"movie".equals(item.type) && !"series".equals(item.type))) return;
+        if (item == null || work.isShutdown() || !allowed(item)) return;
         int request = generation;
         ui.postDelayed(() -> {
             if (!isShown() || !hasWindowFocus()) return;
-            JSONObject cached = details;
             work.execute(() -> {
                 try {
                     String id = item.id;
                     String ext = item.ext;
                     if ("series".equals(item.type) && item.seriesId == null) {
-                        JSONObject metadata = cached != null ? cached : Api.info("series", id);
-                        JSONObject episode = firstEpisode(metadata.optJSONObject("episodes"));
+                        JSONObject episode = firstEpisode(TitleInfo.load(item).optJSONObject("episodes"));
                         if (episode == null) return;
                         id = episode.optString("id");
                         ext = episode.optString("container_extension");

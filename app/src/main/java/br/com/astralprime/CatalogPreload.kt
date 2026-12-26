@@ -58,7 +58,8 @@ internal object CatalogPreload {
             for (task in tasks) {
                 try { task.get() } catch (e: ExecutionException) { throw (e.cause as? Api.ApiException) ?: Api.ApiException(0, "Não foi possível preparar o catálogo. Tente de novo.") }
             }
-            KidsScreen.prepare(app)
+            DevicePerformance.shows4k(app) // a consulta demora um pouco: a resposta já fica pronta para as listas
+            KidsScreen.shelves(Catalog.load("movie"), Catalog.load("series"))
             mark(KIDS, 1f)
             prefetchCovers(app)
             mark(FINAL, 1f)
@@ -88,14 +89,9 @@ internal object CatalogPreload {
     /** Tudo que Início, Filmes e Séries calculam ao abrir: feito aqui, uma vez. */
     private fun prepareVod(type: String) {
         val section = Catalog.load(type)
-        Catalog.markPlatforms(section)
-        Catalog.top(section, 10)
-        Catalog.collections(section)
-        Catalog.top(section, 20) // Top 10 da aba Todos (rodízio entre plataformas)
-        for (platform in Catalog.platformsIn(section)) {
-            Catalog.itemsOf(section, platform)
-            Catalog.top(section, platform, 10) // primeira prateleira de cada sala
-        }
+        Catalog.today(section)
+        if (!section.series()) Franchises.collections(section)
+        for (platform in Catalog.platformsIn(section)) Catalog.top(section, platform, 10)
         section.searchNames()
     }
 
@@ -105,7 +101,7 @@ internal object CatalogPreload {
         for (attempt in 0 until 3) {
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
             try { return block() } catch (e: Api.ApiException) {
-                if (!CatalogWarmup.isRetryable(e.code)) throw e
+                if (e.code != 0 && e.code != 408 && e.code != 429 && e.code !in 500..599) throw e
                 last = e
                 Thread.sleep(1500L * (attempt + 1))
             }
@@ -113,24 +109,14 @@ internal object CatalogPreload {
         throw Api.ApiException(last?.code ?: 0, "Não foi possível carregar $what. Verifique a internet e tente de novo.")
     }
 
-    /** Capas do Top 10, o destaque do Início e os primeiros canais abertos já em cache. */
+    /** Capas do Top 10 e o fundo do destaque do Início já em cache. */
     private fun prefetchCovers(app: Context) {
-        val urls = ArrayList<Pair<String, Boolean>>()
-        var heroBackdrop: String? = null
-        for (type in arrayOf("movie", "series")) {
-            val section = Catalog.peek(type) ?: continue
-            val top = Catalog.top(section, 10)
-            if (heroBackdrop == null) heroBackdrop = top.firstOrNull { !it.backdrop.isNullOrEmpty() }?.backdrop
-            for (item in top) item.image?.let { urls.add(it to false) }
-        }
-        Channels.current()?.bucket("abertos")?.take(8)?.forEach { channel ->
-            Channels.asItem(app, channel).image?.let { urls.add(it to true) }
-        }
-        val latch = CountDownLatch(urls.size + if (heroBackdrop != null) 1 else 0)
-        val poster = Rows.compactArtworkWidth(app, false)
-        val logo = Rows.compactArtworkWidth(app, true)
-        heroBackdrop?.let { ImageLoader.prefetch(app, it, Ui.dp(app, 960f), false) { latch.countDown() } }
-        for ((url, channel) in urls) ImageLoader.prefetch(app, url, if (channel) logo else poster, channel) { latch.countDown() }
+        val top = arrayOf("movie", "series").flatMap { type -> Catalog.peek(type)?.let { Catalog.today(it) } ?: emptyList() }
+        val posters = top.mapNotNull { it.image }
+        val backdrop = top.firstOrNull()?.backdrop?.takeIf { it.isNotEmpty() }
+        val latch = CountDownLatch(posters.size + if (backdrop != null) 1 else 0)
+        backdrop?.let { ImageLoader.prefetch(app, it, Hero.artworkWidth(app), false) { latch.countDown() } }
+        for (poster in posters) ImageLoader.prefetch(app, poster, Rows.artworkWidth(app, false), false) { latch.countDown() }
         // Capa lenta não segura a entrada: no máximo 4 s; o resto termina em segundo plano.
         latch.await(4, TimeUnit.SECONDS)
     }

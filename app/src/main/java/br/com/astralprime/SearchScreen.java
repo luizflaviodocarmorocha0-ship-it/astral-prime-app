@@ -5,6 +5,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -18,125 +19,143 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/** Busca em canais, filmes e séries, com resultados em prateleiras. */
-public class SearchScreen implements Screen {
+/** Busca em filmes, séries e canais. Antes de digitar, os mais buscados: dá para escolher sem usar o teclado. */
+final class SearchScreen implements Screen {
+
+    private static final int LIMIT = 32;
 
     private final HomeActivity a;
-    private final Handler ui = new Handler(Looper.getMainLooper());
     private final LinearLayout root;
     private final EditText field;
     private final TextView status;
     private final Rows rows;
-    private Runnable pending;
-    private volatile int token;
-    private final ThreadPoolExecutor search = new ThreadPoolExecutor(1, 1, 15, TimeUnit.SECONDS,
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    /** Uma busca de cada vez; a que esperava na fila dá lugar à mais nova. */
+    private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 15, TimeUnit.SECONDS,
             new LinkedBlockingQueue<>(1), new ThreadPoolExecutor.DiscardOldestPolicy());
-    private static final String[][] TYPES = {{"movie", "Filmes"}, {"series", "Séries"}, {"live", "Canais"}};
+    private volatile int revision;
 
-    public SearchScreen(HomeActivity a) {
+    SearchScreen(HomeActivity a) {
         this.a = a;
-        search.allowCoreThreadTimeOut(true);
+        worker.allowCoreThreadTimeOut(true);
         root = Ui.column(a);
-        root.setPadding(a.sideInset(), Ui.dp(a, 8), Ui.dp(a, 24), 0);
+        root.setPadding(a.sideInset(), Ui.dp(a, 6), 0, 0);
         root.addView(Ui.heading(a, "Buscar", 26));
-        field = new EditText(a);
-        field.setHint("Nome do canal, filme ou série");
-        field.setHintTextColor(Ui.MUTED);
-        field.setTextColor(Ui.TEXT);
-        field.setTextSize(17);
+        field = Ui.field(a, "Nome do canal, filme ou série");
         field.setSingleLine(true);
-        field.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        field.setBackgroundResource(R.drawable.input_bg);
-        field.setPadding(Ui.dp(a, 16), 0, Ui.dp(a, 16), 0);
-        LinearLayout.LayoutParams fp = Ui.lp(Ui.MATCH, Ui.dp(a, 50));
-        fp.topMargin = Ui.dp(a, 14);
-        root.addView(field, fp);
-        status = Ui.text(a, "Digite para buscar.", 14, Ui.MUTED, Ui.MEDIUM);
-        LinearLayout.LayoutParams sp = Ui.lp(Ui.WRAP, Ui.WRAP);
-        sp.topMargin = Ui.dp(a, 12);
-        root.addView(status, sp);
+        field.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        LinearLayout.LayoutParams box = Ui.lp(Ui.dp(a, 556), Ui.dp(a, 50));
+        box.topMargin = Ui.dp(a, 12);
+        root.addView(field, box);
+        status = Ui.text(a, "", 13, Ui.MUTED, Ui.MEDIUM);
+        LinearLayout.LayoutParams line = Ui.lp(Ui.WRAP, Ui.WRAP);
+        line.topMargin = Ui.dp(a, 12);
+        root.addView(status, line);
         rows = new Rows(a);
-        rows.setCompact(true);
-        rows.setFitPosters(true);
         rows.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 36));
-        root.addView(rows, Ui.lp(Ui.MATCH, 0, 1f));
-        rows.setTopExit(() -> field.requestFocus());
+        root.addView(rows, Ui.lp(Ui.MATCH, 0, 1));
+        Ui.margins(rows, -Ui.dp(a, 4), 0, 0, 0); // a primeira capa alinha com o título
+        rows.setTopExit(field::requestFocus);
         rows.setListener(new Rows.Listener() {
             @Override public void onFocus(Item it) { }
-            @Override public void onClick(Item it, List<Item> row, int index) { Nav.open(a, it, row, index); }
+            @Override public void onClick(Item it, List<Item> row) { Nav.open(a, it, row); }
         });
 
         field.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int x, int y, int z) { }
-            @Override public void onTextChanged(CharSequence s, int x, int y, int z) { }
-            @Override public void afterTextChanged(Editable e) {
-                if (pending != null) ui.removeCallbacks(pending);
-                final String query = e.toString();
-                final int revision = ++token;
-                pending = () -> run(query, revision, false);
-                if (query.trim().isEmpty()) pending.run();
-                else ui.postDelayed(pending, 65);
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable text) {
+                ui.removeCallbacksAndMessages(null);
+                ui.postDelayed(() -> run(false), text.toString().trim().isEmpty() ? 0 : 65);
             }
         });
-        field.setOnEditorActionListener((v, id, ev) -> {
-            hideKeyboard();
-            if (pending != null) ui.removeCallbacks(pending);
-            run(field.getText().toString(), ++token, true);
+        field.setOnKeyListener((v, key, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (key == KeyEvent.KEYCODE_DPAD_DOWN) { Ui.hideKeyboard(field); rows.focusCurrent(); return true; }
+            return key == KeyEvent.KEYCODE_DPAD_RIGHT && field.getSelectionEnd() == field.length(); // no fim do texto não pula para o menu
+        });
+        field.setOnEditorActionListener((v, action, event) -> {
+            Ui.hideKeyboard(field);
+            run(true);
             return true;
         });
     }
 
-    private void run(String q, int revision, boolean focus) {
-        final String needle = Ui.norm(q.trim());
-        if (needle.isEmpty()) { rows.setRows(new ArrayList<>()); status.setText("Digite para buscar."); return; }
-        search.execute(() -> {
-            if (revision != token) return;
-            List<Rows.Row> out = new ArrayList<>();
-            String error = null;
-            for (String[] ty : TYPES) {
-                if (revision != token) return;
+    private void run(boolean focusResults) {
+        ui.removeCallbacksAndMessages(null);
+        String query = field.getText().toString();
+        boolean popular = Titles.words(query).trim().isEmpty();
+        int mine = ++revision;
+        worker.execute(() -> {
+            List<Shelf> found = new ArrayList<>();
+            Api.ApiException problem = null;
+            int results = 0;
+            for (String type : new String[]{"movie", "series", "live"}) {
+                if (mine != revision) return;
+                if (popular && "live".equals(type)) continue;
                 try {
-                    Catalog.Section s = Catalog.load(ty[0]);
-                    if (revision != token) return;
-                    List<Item> hits = s.search(needle, 32);
-                    if (!hits.isEmpty()) out.add(new Rows.Row(ty[1], hits, "live".equals(ty[0])));
-                } catch (Api.ApiException e) { error = e.getMessage(); }
+                    Shelf shelf = popular ? popular(type) : "live".equals(type) ? channels(query) : titles(type, query);
+                    found.add(shelf);
+                    results += shelf.items.size();
+                } catch (Api.ApiException error) { problem = error; }
             }
-            final String err = error;
-            a.runOnUiThread(() -> {
-                if (revision != token) return;
-                rows.setRows(out);
-                status.setText(out.isEmpty() ? (err != null ? err : "Nada encontrado para \"" + q.trim() + "\".") : "Use ▼ para ver os resultados.");
-                if (focus && !out.isEmpty()) rows.post(rows::focusFirst);
-            });
+            int total = results;
+            Api.ApiException failure = problem;
+            a.runOnUiThread(() -> { if (mine == revision) show(query.trim(), popular, found, total, failure, focusResults); });
         });
     }
 
-    private void hideKeyboard() {
-        InputMethodManager imm = (InputMethodManager) a.getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (imm != null) imm.hideSoftInputFromWindow(field.getWindowToken(), 0);
+    private Shelf popular(String type) throws Api.ApiException {
+        Catalog.Section s = Catalog.load(type);
+        return new Shelf(s.series() ? "Mais buscados em séries" : "Mais buscados em filmes", Catalog.today(s));
+    }
+
+    private Shelf titles(String type, String query) throws Api.ApiException {
+        Catalog.Section s = Catalog.load(type);
+        return new Shelf(s.series() ? "Séries" : "Filmes", Catalog.search(s, query, Store.adultUnlocked(), LIMIT));
+    }
+
+    /** Um cartão por canal, na versão que ele toca; os adultos ficam só na aba deles. */
+    private Shelf channels(String query) throws Api.ApiException {
+        List<Channels.Channel> listed = new ArrayList<>(), hits = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (Channels.Channel ch : Channels.load(a).all) if (!Channels.ADULT.equals(ch.bucket)) { listed.add(ch); names.add(Titles.words(ch.name)); }
+        for (int i : Catalog.matches(names, query)) if (hits.size() < LIMIT) hits.add(listed.get(i));
+        return new Shelf("Canais", Channels.asItems(a, hits)).wide();
+    }
+
+    private void show(String query, boolean popular, List<Shelf> found, int total, Api.ApiException failure, boolean focusResults) {
+        rows.show(found);
+        if (popular) status.setText("Digite o nome ou escolha um dos mais buscados.");
+        else if (total > 0) status.setText(total == 1 ? "1 resultado" : total + " resultados");
+        else if (failure != null) a.handleApiError(failure, status);
+        else status.setText("Nada encontrado para “" + query + "”.");
+        if (focusResults) rows.focusFirst();
     }
 
     @Override public View view() { return root; }
-    @Override public void onShow() { }
+    @Override public void onShow() { if (rows.isEmpty()) run(false); }
 
-    @Override
-    public void focusDefault() {
+    @Override public void focusDefault() {
         field.requestFocus();
         field.post(() -> {
-            InputMethodManager imm = (InputMethodManager) a.getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null) imm.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT);
+            InputMethodManager keyboard = (InputMethodManager) a.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (keyboard != null) keyboard.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT);
         });
     }
 
-    @Override
-    public boolean onBack() {
-        View f = a.getCurrentFocus();
-        if (f != null && HomeActivity.isInside(f, rows)) { field.requestFocus(); return true; }
-        if (f == field) hideKeyboard();
+    @Override public boolean onBack() {
+        View focused = a.getCurrentFocus();
+        if (focused != null && HomeActivity.isInside(focused, rows)) return field.requestFocus();
+        if (focused == field) Ui.hideKeyboard(field);
         return false;
     }
 
     @Override public void onResume() { }
-    @Override public void onDestroy() { ui.removeCallbacksAndMessages(null); token++; search.shutdownNow(); }
+
+    @Override public void onDestroy() {
+        revision++;
+        ui.removeCallbacksAndMessages(null);
+        worker.shutdownNow();
+    }
 }

@@ -50,25 +50,29 @@ final class LibrarySync {
     }
 
     /** Ponto do filme/episódio: no máximo a cada 30 s, ou na hora ao pausar, trocar ou sair. */
-    static void pushProgress(Context context, String key, boolean force) {
+    static void saveProgress(Context context, String key, boolean force) {
         long now = System.currentTimeMillis();
         if (!force && key.equals(pushedKey) && now - pushedAt < 30000) return;
         pushedKey = key;
         pushedAt = now;
-        push(context, "save", "history", Store.progressPayload(context, key), () -> Store.markSynced(context, key, now));
+        push("save", "history", Store.progressPayload(context, key), () -> Store.progressSynced(context, key, now));
     }
 
-    static void pushFavorite(Context context, JSONObject item, boolean added) {
-        if (!added) removals++;
-        push(context, added ? "save" : "remove", "favorite", item, null);
+    static void saveFavorite(Context context, String key, JSONObject item, long now) {
+        push("save", "favorite", item, () -> Store.favoriteSynced(context, key, now));
     }
 
-    static void clearHistory(Context context) {
+    static void removeFavorite(JSONObject item) {
         removals++;
-        push(context, "clear", "history", null, null);
+        push("remove", "favorite", item, null);
     }
 
-    private static void push(Context context, String action, String kind, JSONObject item, Runnable done) {
+    static void clearHistory() {
+        removals++;
+        push("clear", "history", null, null);
+    }
+
+    private static void push(String action, String kind, JSONObject item, Runnable done) {
         if (Api.user() == null || item == null && !"clear".equals(action)) return;
         final JSONObject payload = new JSONObject();
         try { payload.put("action", action).put("kind", kind).put("item", item); } catch (JSONException e) { return; }

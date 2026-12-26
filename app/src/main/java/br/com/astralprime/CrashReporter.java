@@ -11,12 +11,15 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
 
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintWriter;
@@ -54,7 +57,7 @@ public final class CrashReporter {
             try { save(base("crash").put("thread", thread.getName()).put("trace", trace(error))); }
             catch (Throwable ignored) { /* nunca atrapalhar o encerramento */ }
             if (previous != null) previous.uncaughtException(thread, error);
-            else { android.os.Process.killProcess(android.os.Process.myPid()); System.exit(10); }
+            else { Process.killProcess(Process.myPid()); System.exit(10); }
         });
         application.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             @Override public void onActivityResumed(Activity a) { activity = a.getClass().getSimpleName(); }
@@ -186,7 +189,7 @@ public final class CrashReporter {
         } catch (Exception ignored) { }
     }
 
-    private static String read(InputStream in, int max) throws java.io.IOException {
+    private static String read(InputStream in, int max) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] b = new byte[8192];
         int n;
@@ -204,7 +207,7 @@ public final class CrashReporter {
         for (File f : files) {
             try {
                 String body;
-                try (InputStream in = new java.io.FileInputStream(f)) { body = read(in, 64 * 1024); }
+                try (InputStream in = new FileInputStream(f)) { body = read(in, 64 * 1024); }
                 int status = post(body);
                 // 2xx: entregue. 4xx: relatório recusado (formato) — não adianta repetir.
                 if (status >= 200 && status < 500 && status != 429 && status != 404) f.delete();

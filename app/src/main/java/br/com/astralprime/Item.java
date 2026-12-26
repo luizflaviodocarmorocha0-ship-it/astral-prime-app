@@ -2,8 +2,11 @@ package br.com.astralprime;
 
 /** Item do catálogo (canal, filme ou série) — só os campos que o app usa. */
 public class Item {
+    // Calculados uma vez, na primeira consulta (Titles e Catalog).
     volatile String titleKey;
-    volatile int metadataGenres = -1;
+    volatile int knownYear = -1, metadataGenres = -1;
+    volatile Catalog.Work work;   // a obra a que esta cópia pertence
+
     public String type;        // live | movie | series
     public String id;
     public String name;
@@ -25,18 +28,18 @@ public class Item {
     public boolean adult;
     public String channelKey;  // canal agrupado (Channels) a que esta versão pertence
     public String quality;     // selo de qualidade da versão escolhida
-    public String badge;       // logo da plataforma (asset://) no cartão
     public int rank;           // posição no Top 10 (1..10), 0 = sem número
 
     public String key() { return type + ":" + id; }
 
-    /** Cópia rasa (para marcar posição de Top 10 sem alterar o item do catálogo). */
-    public Item copy() {
+    /** Cópia rasa com a posição no Top 10, sem alterar o item do catálogo. */
+    Item ranked(int position) {
         Item c = new Item();
+        c.titleKey = titleKey; c.knownYear = knownYear; c.metadataGenres = metadataGenres; c.work = work;
         c.type = type; c.id = id; c.name = name; c.image = image; c.categoryId = categoryId; c.ext = ext;
         c.rating = rating; c.num = num; c.plot = plot; c.genre = genre; c.year = year; c.backdrop = backdrop;
         c.progress = progress; c.subtitle = subtitle; c.seriesId = seriesId; c.resumeMs = resumeMs;
-        c.adult = adult; c.channelKey = channelKey; c.quality = quality; c.badge = badge; c.rank = rank;
+        c.adult = adult; c.channelKey = channelKey; c.quality = quality; c.rank = position;
         return c;
     }
 }

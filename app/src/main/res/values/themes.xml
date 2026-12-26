@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <!-- Cada peça desenha o próprio foco; o brilho automático do Android 8 em diante ficaria por cima. -->
+        <item name="android:defaultFocusHighlightEnabled" tools:targetApi="26">false</item>
     </style>
-
 </resources>

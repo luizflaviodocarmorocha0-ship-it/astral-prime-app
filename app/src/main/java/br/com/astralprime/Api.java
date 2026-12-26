@@ -2,9 +2,12 @@ package br.com.astralprime;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.text.TextUtils;
 import android.util.JsonReader;
 import android.util.JsonToken;
 
+import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
@@ -14,11 +17,18 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.text.ParseException;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.GZIPInputStream;
 
@@ -29,7 +39,7 @@ import java.util.zip.GZIPInputStream;
  */
 public final class Api {
 
-    public static final String BASE = "https://astralprime.com.br";
+    public static final String BASE = BuildConfig.SITE;
     public static final String UA = "Mozilla/5.0 (Linux; Android 10; AFT) AppleWebKit/537.36 "
             + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 AstralPrimeApp/2.0";
     static final String PREFS = "astral_prime_auth";
@@ -71,6 +81,7 @@ public final class Api {
 
     public static void logout() {
         trialEndsAt=0;
+        severalScreens=false;
         catalogCacheAllowed=false;
         CatalogDisk.clear(app,user);
         Catalog.clear();
@@ -130,7 +141,7 @@ public final class Api {
                 msg = j.has("erro") ? j.optString("erro") : null;
             } catch (Exception ignore) { }
             if (code == 200 && ok && session != null) {
-                boolean switched = !java.util.Objects.equals(user, u);
+                boolean switched = !Objects.equals(user, u);
                 cookie = session;
                 user = u;
                 if (switched) {
@@ -192,7 +203,7 @@ public final class Api {
             }
         }
         if (!saved.isEmpty()) {
-            recovery = android.text.TextUtils.join("; ", saved);
+            recovery = TextUtils.join("; ", saved);
             if (app != null) SessionVault.save(app, recovery);
         }
     }
@@ -214,15 +225,17 @@ public final class Api {
 
     interface BodyParser<T> { T parse(InputStream in) throws IOException; }
 
-    private static <T> T get(String path, BodyParser<T> parser) throws ApiException {
+    private static <T> T get(String path, BodyParser<T> parser) throws ApiException { return get(path, 12000, 30000, parser); }
+
+    private static <T> T get(String path, int connectMs, int readMs, BodyParser<T> parser) throws ApiException {
         if (cookie == null) resume();
         for (int attempt = 0; attempt < 2; attempt++) {
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(BASE + path).openConnection();
                 c.setInstanceFollowRedirects(false);
-                c.setConnectTimeout(12000);
-                c.setReadTimeout(30000);
+                c.setConnectTimeout(connectMs);
+                c.setReadTimeout(readMs);
                 c.setRequestProperty("Accept", "application/json");
                 c.setRequestProperty("Accept-Encoding", "gzip");
                 c.setRequestProperty("User-Agent", UA);
@@ -277,22 +290,25 @@ public final class Api {
             if (r.peek() != JsonToken.BEGIN_ARRAY) return out;
             r.beginArray();
             while (r.hasNext()) {
-                String id = null, name = null;
+                String id = null, name = null, source = null;
+                boolean adult = false;
                 r.beginObject();
                 while (r.hasNext()) {
                     String k = r.nextName();
                     if (r.peek() == JsonToken.NULL) { r.skipValue(); continue; }
                     if (k.equals("category_id")) id = nextString(r);
                     else if (k.equals("category_name") || (k.equals("name") && name == null)) name = nextString(r);
+                    else if (k.equals("source_name")) source = nextString(r); // a equipe trocou o nome que aparece
+                    else if (k.equals("adult")) { String mark = nextString(r); adult = "true".equals(mark) || "1".equals(mark); }
                     else r.skipValue();
                 }
                 r.endObject();
-                if (id != null) out.add(new Category(id, name == null ? "Sem categoria" : name.trim()));
+                if (id != null) out.add(new Category(id, name, source, adult));
             }
             r.endArray();
             return out;
         });
-        if (java.util.Objects.equals(account, user)) catsCache.put(cacheKey, list);
+        if (Objects.equals(account, user)) catsCache.put(cacheKey, list);
         return list;
     }
 
@@ -366,14 +382,26 @@ public final class Api {
             r.endArray();
             return out;
         });
-        if (java.util.Objects.equals(account, user)) itemsCache.put(cacheKey, list);
+        if (Objects.equals(account, user)) itemsCache.put(cacheKey, list);
         return list;
+    }
+
+    /** Números dos filmes ou séries em alta na semana, na ordem; o servidor já cruzou com este catálogo. */
+    static List<String> top(String type) throws ApiException {
+        return get("/api/catalog/top?tipo=" + type, 3000, 4000, in -> {
+            List<String> ids = new ArrayList<>();
+            try {
+                JSONArray found = new JSONObject(readAll(in)).optJSONArray("ids");
+                for (int i = 0; found != null && i < found.length(); i++) ids.add(found.optString(i));
+            } catch (JSONException ignored) { /* resposta sem a lista: vale o ranking do catálogo */ }
+            return ids;
+        });
     }
 
     public static String devicePassword() throws ApiException {
         return get("/api/device-credentials",in -> {
             try { return new JSONObject(readAll(in)).optString("senha"); }
-            catch (org.json.JSONException error) { return ""; }
+            catch (JSONException error) { return ""; }
         });
     }
 
@@ -382,21 +410,24 @@ public final class Api {
             URL url=new URL(raw);
             return "https".equals(url.getProtocol()) && "astralprime.com.br".equalsIgnoreCase(url.getHost())
                     && url.getUserInfo()==null && (url.getPort()==-1 || url.getPort()==443);
-        } catch (java.net.MalformedURLException error) { return false; }
+        } catch (MalformedURLException error) { return false; }
     }
 
     static volatile long trialEndsAt;
+    /** O plano deixa mais de um aparelho assistir ao mesmo tempo. */
+    static volatile boolean severalScreens;
 
-    static void updateTrial(JSONObject profile) {
+    static void updateProfile(JSONObject profile) {
         trialEndsAt=0;
+        severalScreens=profile.optInt("telas",0)>1;
         if(!"teste".equals(profile.optString("tipo")))return;
         String iso=profile.optString("expira_em",profile.optString("validade_em"));
         try {
-            java.text.SimpleDateFormat fmt=new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",java.util.Locale.ROOT);
-            fmt.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
-            java.util.Date expiry=fmt.parse(iso);
+            SimpleDateFormat fmt=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",Locale.ROOT);
+            fmt.setTimeZone(TimeZone.getTimeZone("UTC"));
+            Date expiry=fmt.parse(iso);
             if(expiry!=null)trialEndsAt=expiry.getTime();
-        } catch(java.text.ParseException ignored) { }
+        } catch(ParseException ignored) { }
     }
 
     public static String renewalQr(String plan) throws ApiException {
@@ -409,7 +440,7 @@ public final class Api {
             if (!url.startsWith(prefix) || !url.substring(prefix.length()).matches("[a-f0-9]{48}"))
                 throw new ApiException(502, "QR de renovação indisponível.");
             return url;
-        } catch (org.json.JSONException error) {
+        } catch (JSONException error) {
             throw new ApiException(400, "Plano inválido.");
         }
     }
@@ -475,7 +506,7 @@ public final class Api {
         return null;
     }
 
-    private static String readGenreLabels(JsonReader reader) throws java.io.IOException {
+    private static String readGenreLabels(JsonReader reader) throws IOException {
         if (reader.peek() == JsonToken.BEGIN_ARRAY) {
             StringBuilder labels = new StringBuilder();
             reader.beginArray();
@@ -535,7 +566,7 @@ public final class Api {
     // servidor. Os vizinhos são preparados com warm=1, que não conta como reprodução.
     private static final class PlayHit { final Play play; final String session; final long at;
         PlayHit(Play play, String session) { this.play = play; this.session = session; this.at = System.currentTimeMillis(); } }
-    private static final java.util.Map<String, PlayHit> playCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, PlayHit> playCache = new ConcurrentHashMap<>();
     private static String playQuery(String type, String id, String ext) {
         return "/api/play?tipo=" + type + "&id=" + id + (ext != null && ext.matches("[a-z0-9]{2,5}") ? "&ext=" + ext : "");
     }

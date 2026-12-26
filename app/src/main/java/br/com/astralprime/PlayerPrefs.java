@@ -7,7 +7,7 @@ import androidx.media3.common.C;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.exoplayer.ExoPlayer;
 
-/** Áudio e legendas preferidos (Minha conta), aplicados ao abrir o player. */
+/** Áudio e legendas preferidos (Perfil › Preferências), aplicados ao abrir o player. */
 public final class PlayerPrefs {
     private PlayerPrefs() { }
 

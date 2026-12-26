@@ -3,6 +3,7 @@ package br.com.astralprime;
 import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -16,12 +17,16 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
-import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.core.view.OneShotPreDrawListener;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Canais em três colunas: categorias, lista navegável e prévia com programação.
@@ -48,9 +53,9 @@ public class ChannelsScreen implements Screen {
     private String bucket = FAV, filter;
     private Channels.Channel network;
     private String networkRegion;
-    private java.util.Map<String, List<String>> regionStates = java.util.Collections.emptyMap();
-    private List<String> regions = java.util.Collections.emptyList();
-    private final java.util.Map<String, List<Channels.Channel>> affiliates = new java.util.HashMap<>();
+    private Map<String, List<String>> regionStates = Collections.emptyMap();
+    private List<String> regions = Collections.emptyList();
+    private final Map<String, List<Channels.Channel>> affiliates = new HashMap<>();
     private int rememberedChannel;
     private int rememberedNetwork;
     private int rememberedRegion;
@@ -64,7 +69,7 @@ public class ChannelsScreen implements Screen {
         this.a = a;
         root = new FrameLayout(a);
         main = Ui.column(a);
-        main.setPadding(Ui.dp(a, 32), 0, Ui.dp(a, 30), Ui.dp(a, 6));
+        main.setPadding(a.sideInset() - Ui.dp(a, 10), Ui.dp(a, 4), Ui.dp(a, 30), Ui.dp(a, 8));
         root.addView(main, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         LinearLayout body = Ui.row(a);
@@ -73,11 +78,14 @@ public class ChannelsScreen implements Screen {
 
         // Canais, categoria selecionada e prévia partem da mesma linha.
         catPane = Ui.column(a);
-        TextView heading = Ui.display(a, "Canais", 27);
-        catPane.addView(heading, Ui.lp(Ui.MATCH, Ui.dp(a, 32)));
+        TextView heading = Ui.heading(a, "Canais", 24);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.setPadding(Ui.dp(a, 10), 0, 0, 0);
+        catPane.addView(heading, Ui.lp(Ui.MATCH, Ui.dp(a, 35)));
         body.addView(catPane, Ui.lp(Ui.dp(a, 200), Ui.MATCH));
         catScroll = new ScrollView(a);
         catScroll.setVerticalScrollBarEnabled(false);
+        catScroll.setFocusable(false); // refazer as linhas não pode deixar o foco parado na área de rolagem
         cats = Ui.column(a);
         cats.setPadding(0, Ui.dp(a, 6), Ui.dp(a, 6), Ui.dp(a, 10));
         catScroll.addView(cats);
@@ -89,40 +97,42 @@ public class ChannelsScreen implements Screen {
         // Centro: título, filtros e uma única lista.
         LinearLayout right = Ui.column(a);
         LinearLayout.LayoutParams rp = Ui.lp(0, Ui.MATCH, 1f);
-        rp.leftMargin = Ui.dp(a, 18);
+        rp.leftMargin = Ui.dp(a, 16);
         body.addView(right, rp);
         LinearLayout th = Ui.row(a);
-        title = Ui.display(a, "", 24);
+        title = Ui.heading(a, "", 24);
         title.setSingleLine(true);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        th.addView(title, Ui.lp(0, Ui.WRAP, 1f));
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout named = Ui.row(a);
+        named.addView(title, Ui.lp(Ui.WRAP, Ui.WRAP, 1f));
         count = Ui.text(a, "", 13, Ui.MUTED, Ui.MEDIUM);
-        th.addView(count);
+        named.addView(count);
+        FrameLayout left = new FrameLayout(a);
+        left.addView(named, Ui.flp(Ui.WRAP, Ui.WRAP, Gravity.START | Gravity.CENTER_VERTICAL));
+        th.addView(left, Ui.lp(0, Ui.MATCH, 1f));
         backButton = Ui.button(a, "‹ Voltar", false);
         backButton.setTextSize(11);
         backButton.setOnClickListener(v -> backInList());
-        th.addView(backButton, Ui.lp(Ui.WRAP, Ui.dp(a, 30)));
+        th.addView(backButton, Ui.lp(Ui.WRAP, Ui.tap(a, 30)));
         Ui.margins(backButton, Ui.dp(a, 14), 0, 0, 0);
-        breadcrumb = Ui.text(a, "", 10, Ui.MUTED, Ui.BOLD);
+        breadcrumb = Ui.text(a, "", 11, Ui.MUTED, Ui.MEDIUM);
         breadcrumb.setSingleLine(true);
-        breadcrumb.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        breadcrumb.setEllipsize(TextUtils.TruncateAt.END);
         right.addView(breadcrumb);
         Ui.margins(count, Ui.dp(a, 10), 0, 0, 0);
 
         chips = Ui.row(a);
         chipScroll = new HorizontalScrollView(a);
         chipScroll.setHorizontalScrollBarEnabled(false);
+        chipScroll.setFocusable(false);
         chipScroll.addView(chips);
-        right.addView(th, Ui.lp(Ui.MATCH, Ui.dp(a, 35)));
+        right.addView(th, Ui.lp(Ui.MATCH, Ui.tap(a, 35)));
         chipScroll.setFillViewport(false);
         chipScroll.setClipToPadding(false);
-        right.addView(chipScroll, Ui.lp(Ui.MATCH, Ui.dp(a, 47)));
+        right.addView(chipScroll, Ui.lp(Ui.MATCH, Ui.tap(a, 36) + Ui.dp(a, 11)));
 
         FrameLayout listBox = new FrameLayout(a);
-        channelList = new TvRecyclerView(a);
-        channelList.setLayoutManager(new LinearLayoutManager(a));
-        channelList.setItemAnimator(null);
-        channelList.setBlockRight(true);
+        channelList = new TvRecyclerView(a, RecyclerView.VERTICAL);
         channelList.setAllowUpExit(true);
         channelList.setPadding(0, Ui.dp(a, 4), 0, Ui.dp(a, 4));
         channelList.setAdapter(adapter);
@@ -134,15 +144,15 @@ public class ChannelsScreen implements Screen {
         status.setVisibility(View.GONE);
         listBox.addView(status, Ui.flp(Ui.MATCH, Ui.WRAP, Gravity.CENTER));
         right.addView(listBox, Ui.lp(Ui.MATCH, 0, 1f));
-        footer = Ui.text(a, "", 10, Ui.MUTED, Ui.BOLD);
+        footer = Ui.text(a, "", 11, Ui.MUTED, Ui.MEDIUM);
         footer.setSingleLine(true);
         right.addView(footer);
         Ui.margins(footer, Ui.dp(a, 4), Ui.dp(a, 4), 0, 0);
 
         preview = new ChannelPreview(a);
         LinearLayout.LayoutParams previewParams = Ui.lp(0, Ui.MATCH, 0.98f);
-        previewParams.leftMargin = Ui.dp(a, 18);
-        preview.setPadding(0, Ui.dp(a, 3), 0, 0);
+        previewParams.leftMargin = Ui.dp(a, 16);
+        preview.setPadding(0, Ui.dp(a, 4), 0, 0);
         body.addView(preview, previewParams);
 
     }
@@ -193,22 +203,21 @@ public class ChannelsScreen implements Screen {
         if (openedLast || !p.openLast() || p.last() == null) return;
         openedLast = true;
         Channels.Channel ch = lineup.byKey.get(p.last());
-        if (ch != null && !Channels.ADULT.equals(ch.bucket)) play(java.util.Collections.singletonList(ch), 0, null);
+        if (ch != null && !Channels.ADULT.equals(ch.bucket)) play(Collections.singletonList(ch), 0, null);
     }
 
     // ---------------------------------------------------------------- categorias
 
     private List<Channels.Channel> channelsOf(String id) {
-        List<Channels.Channel> out = new ArrayList<>();
         Channels.Prefs p = Channels.prefs(a);
-        if (FAV.equals(id) || RECENT.equals(id)) {
-            for (String k : FAV.equals(id) ? p.favorites() : p.recents(lineup)) {
-                Channels.Channel ch = lineup.byKey.get(k);
-                if (ch != null && (!Channels.ADULT.equals(ch.bucket) || (FAV.equals(id) && p.showAdult() && Store.adultUnlocked()))) out.add(ch);
-            }
-            return out;
+        if (FAV.equals(id)) return lineup.favorites(a, p.showAdult() && Store.adultUnlocked());
+        if (!RECENT.equals(id)) return lineup.bucket(id);
+        List<Channels.Channel> out = new ArrayList<>();
+        for (String key : p.recents(lineup)) {
+            Channels.Channel ch = lineup.byKey.get(key);
+            if (ch != null) out.add(ch);
         }
-        return lineup.bucket(id);
+        return out;
     }
 
     private void buildCategories() {
@@ -230,9 +239,9 @@ public class ChannelsScreen implements Screen {
         int entries = cats.getChildCount();
         int available = catScroll.getHeight() - cats.getPaddingTop() - cats.getPaddingBottom();
         if (entries == 0 || available <= 0) return;
-        int slot = available / entries;
+        int slot = available / entries, least = Ui.touch(a) ? Ui.tap(a, 37) : Ui.dp(a, 29); // com o dedo, a lista rola
         int gap = Math.max(Ui.dp(a, 2), Math.min(Ui.dp(a, 8), slot - Ui.dp(a, 36)));
-        int height = Math.max(Ui.dp(a, 29), Math.min(Ui.dp(a, 44), slot - gap));
+        int height = Math.max(least, Math.min(Ui.dp(a, 44), slot - gap));
         for (int i = 0; i < entries; i++) {
             View row = cats.getChildAt(i);
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) row.getLayoutParams();
@@ -248,8 +257,8 @@ public class ChannelsScreen implements Screen {
         row.setTag(id);
         float r = Ui.dp(a, 10);
         row.setBackground(Ui.states(Ui.round(0xFF2A2452, r, Ui.GOLD, Ui.dp(a, 2)),
-                Ui.round(0x2EF2C35B, r, Ui.alpha(Ui.GOLD, 0.55f), Ui.dp(a, 1)), Ui.round(0x00000000, r)));
-        row.setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0);
+                Ui.round(0x2EF5C45E, r, Ui.alpha(Ui.GOLD, 0.55f), Ui.dp(a, 1)), Ui.round(0x00000000, r)));
+        row.setPadding(Ui.dp(a, 10), 0, Ui.dp(a, 10), 0);
         row.setFocusable(true);
         row.setClickable(true);
         View dot = new View(a);
@@ -259,7 +268,7 @@ public class ChannelsScreen implements Screen {
         t.setTextColor(Ui.textStates(Ui.TEXT, Ui.GOLD, Ui.TEXT));
         t.setDuplicateParentStateEnabled(true);
         t.setSingleLine(true);
-        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tp = Ui.lp(0, Ui.WRAP, 1f);
         tp.leftMargin = Ui.dp(a, 10);
         row.addView(t, tp);
@@ -300,7 +309,7 @@ public class ChannelsScreen implements Screen {
             ui.removeCallbacks(pendingSelect);
             Store.setAdultUnlocked(true);
             select(Channels.ADULT, true);
-            androidx.core.view.OneShotPreDrawListener.add(channelList, () -> {
+            OneShotPreDrawListener.add(channelList, () -> {
                 if (root.isShown() && Channels.ADULT.equals(bucket)) focusChannels();
             });
         }, () -> requestingAdultPin = false);
@@ -319,7 +328,7 @@ public class ChannelsScreen implements Screen {
         affiliates.clear();
         for (int i = 0; i < cats.getChildCount(); i++) cats.getChildAt(i).setActivated(id.equals(cats.getChildAt(i).getTag()));
         String label = FAV.equals(id) ? "Favoritos" : RECENT.equals(id) ? "Recentes" : Channels.bucket(id).label;
-        title.setText(label.toUpperCase(Locale.ROOT));
+        title.setText(label);
         buildChips();
         showList();
     }
@@ -329,15 +338,13 @@ public class ChannelsScreen implements Screen {
         chips.removeAllViews();
         chipScroll.scrollTo(0,0);
         if ("abertos".equals(bucket)) { chipScroll.setVisibility(View.GONE); return; }
-        java.util.Set<String> categories = new java.util.LinkedHashSet<>();
+        Set<String> categories = new LinkedHashSet<>();
         for (Channels.Channel ch : channelsOf(bucket)) for (String name : ch.serverCategories)
             if (Channels.showCategoryFilter(bucket, name)) categories.add(name);
         List<String> names = new ArrayList<>(categories);
         if (names.size() < 2 || FAV.equals(bucket) || RECENT.equals(bucket)) { chipScroll.setVisibility(View.GONE); return; }
         chipScroll.setVisibility(View.VISIBLE);
         addChip("Todos", null);
-        if (Channels.ADULT.equals(bucket))
-            java.util.Collections.sort(names, (left, right) -> Boolean.compare(Channels.premium(right), Channels.premium(left)));
         for (String n : names) addChip(n, n);
     }
 
@@ -373,21 +380,22 @@ public class ChannelsScreen implements Screen {
         catPane.setVisibility(network == null ? View.VISIBLE : View.GONE);
         breadcrumb.setVisibility(network == null ? View.GONE : View.VISIBLE);
         backButton.setVisibility(network == null ? View.GONE : View.VISIBLE);
+        boolean touch = Ui.touch(a);
         String trail = "Canais";
         if (network != null) trail += "  ›  Abertos  ›  " + network.name;
         if (networkRegion != null) trail += "  ›  " + networkRegion;
         breadcrumb.setText(trail);
         if (network != null) {
             if (networkRegion == null) {
-                shown = java.util.Collections.emptyList();
-                title.setText(network.name.toUpperCase(Locale.ROOT));
+                shown = Collections.emptyList();
+                title.setText(network.name);
                 count.setText(regions.size() + (regions.size() == 1 ? " região" : " regiões"));
-                footer.setText("OK escolher região    ·    ← Voltar");
+                footer.setText(touch ? "" : "OK escolhe a região    ·    VOLTAR retorna aos canais");
             } else {
                 shown = affiliates.get(networkRegion);
-                title.setText(networkRegion.toUpperCase(Locale.ROOT));
+                title.setText(networkRegion);
                 count.setText(shown.size() + (shown.size() == 1 ? " canal" : " canais"));
-                footer.setText("OK assistir    ·    Segure OK para favoritar e versões    ·    ← Regiões");
+                footer.setText(touch ? "Segure o canal para favoritar e ver versões" : "OK assiste    ·    Segure OK para favoritar e ver versões    ·    VOLTAR retorna às regiões");
             }
             status.setVisibility(View.GONE);
             adapter.notifyDataSetChanged();
@@ -400,27 +408,17 @@ public class ChannelsScreen implements Screen {
             Channels.Channel filtered = ch.inCategory(filter);
             if (filtered != null) list.add(filtered);
         }
-        if ("abertos".equals(bucket)) {
-            List<String> major = java.util.Arrays.asList("b:globo", "b:sbt", "b:record", "b:band", "b:cultura", "b:redetv", "b:tvbrasil", "b:gazeta");
-            java.util.Collections.sort(list, (left, right) -> {
-                int artwork = Channels.compareArtwork(left, right);
-                if (artwork != 0) return artwork;
-                int l = major.indexOf(left.key), r = major.indexOf(right.key);
-                return Integer.compare(l < 0 ? major.size() : l, r < 0 ? major.size() : r);
-            });
-        }
-        if (Channels.ADULT.equals(bucket))
-            java.util.Collections.sort(list, (left, right) -> Boolean.compare(Channels.premium(right), Channels.premium(left)));
         shown = list;
         String category = FAV.equals(bucket) ? "Favoritos" : RECENT.equals(bucket) ? "Recentes" : Channels.bucket(bucket).label;
-        title.setText(category.toUpperCase(Locale.ROOT));
+        title.setText(category);
         count.setText(list.size() + (list.size() == 1 ? " canal" : " canais"));
-        footer.setText("abertos".equals(bucket) ? "OK abrir emissora    ·    0–9 ir ao canal" :
-                "OK assistir    ·    Segure OK para favoritar e versões");
+        boolean open = "abertos".equals(bucket);
+        footer.setText(touch ? open ? "" : "Segure o canal para favoritar e ver versões"
+                : open ? "OK abre a emissora    ·    0–9 vai ao canal" : "OK assiste    ·    Segure OK para favoritar e ver versões");
         adapter.notifyDataSetChanged();
         channelList.scrollToPosition(Math.max(0, Math.min(rememberedChannel, list.size() - 1)));
         if (list.isEmpty()) {
-            status.setText(FAV.equals(bucket) ? "Nenhum favorito ainda.\nNa linha do canal, segure OK e escolha Adicionar aos favoritos."
+            status.setText(FAV.equals(bucket) ? (touch ? "Nenhum favorito ainda.\nSegure um canal e escolha Adicionar aos favoritos." : "Nenhum favorito ainda.\nNa linha do canal, segure OK e escolha Adicionar aos favoritos.")
                     : RECENT.equals(bucket) ? "Os canais que você assistir aparecem aqui." : "Nenhum canal nesta categoria.");
             status.setVisibility(View.VISIBLE);
         } else {
@@ -458,7 +456,6 @@ public class ChannelsScreen implements Screen {
         if (list == null) {
             list = new ArrayList<>();
             for (String uf : regionStates.get(region)) list.addAll(Channels.regionalAffiliates(network, uf));
-            java.util.Collections.sort(list, Channels::compareArtwork);
             affiliates.put(region, list);
         }
         return list;
@@ -487,10 +484,7 @@ public class ChannelsScreen implements Screen {
     }
 
     private Item playable(Channels.Channel channel) {
-        if (networkRegion == null) return Channels.asItem(a, channel);
-        Channels.Prefs prefs = Channels.prefs(a);
-        String preferred = prefs.channelQuality(channel.key);
-        return Channels.asItem(channel, Channels.pick(channel, channel.variants.get(0).uf, preferred == null ? prefs.quality() : preferred));
+        return networkRegion == null ? Channels.asItem(a, channel) : Channels.asItem(channel, Channels.pick(a, channel, channel.variants.get(0).uf));
     }
 
     // ---------------------------------------------------------------- reprodução
@@ -507,7 +501,7 @@ public class ChannelsScreen implements Screen {
     }
 
     private void toggleFavorite(Channels.Channel ch) {
-        boolean on = Channels.prefs(a).toggleFavorite(ch.key);
+        boolean on = Channels.toggleFavorite(a, ch);
         Toast.makeText(a, on ? ch.name + " nos favoritos" : ch.name + " saiu dos favoritos", Toast.LENGTH_SHORT).show();
         int pos = shown.indexOf(ch);
         updateCategoryCounts();
@@ -524,6 +518,12 @@ public class ChannelsScreen implements Screen {
     }
 
     private final class ChannelAdapter extends RecyclerView.Adapter<ChannelAdapter.Holder> {
+        ChannelAdapter() { setHasStableIds(true); } // refazer a lista na volta do player mantém o foco na mesma linha
+
+        @Override public long getItemId(int position) {
+            return (network != null && networkRegion == null ? regions.get(position) : shown.get(position).variants.get(0).item.id).hashCode();
+        }
+
         final class Holder extends RecyclerView.ViewHolder {
             final ChannelListRow row;
             Holder(ChannelListRow row) { super(row); this.row = row; }
@@ -532,7 +532,7 @@ public class ChannelsScreen implements Screen {
         @NonNull @Override
         public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             ChannelListRow row = new ChannelListRow(a);
-            RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(Ui.MATCH, Ui.dp(a, 50));
+            RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(Ui.MATCH, Ui.tap(a, 50));
             params.bottomMargin = Ui.dp(a, 6);
             row.setLayoutParams(params);
             Holder holder = new Holder(row);
@@ -550,7 +550,12 @@ public class ChannelsScreen implements Screen {
                 if (p == RecyclerView.NO_POSITION || (network != null && networkRegion == null)) return false;
                 List<Channels.Channel> active = shown;
                 Channels.Channel target = active.get(p);
-                ChannelDialogs.versions(a, target, () -> notifyItemChanged(p), item -> play(active, p, item), () -> toggleFavorite(target));
+                List<Channels.Variant> versions = networkRegion == null ? target.inRegion(Channels.region(a)) : target.variants;
+                ChannelDialogs.versions(a, target, versions, playable(target).id, () -> toggleFavorite(target), version -> {
+                    Channels.prefs(a).setChannelQuality(target.key, version.quality.isEmpty() ? "HD" : version.quality);
+                    notifyItemChanged(p);
+                    play(active, p, Channels.asItem(target, version));
+                });
                 return true;
             });
             row.setOnFocusChangeListener((v, focused) -> {
@@ -600,7 +605,7 @@ public class ChannelsScreen implements Screen {
         @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
             if (network != null && networkRegion == null) {
                 String region = regions.get(position);
-                holder.row.bindRegion(region, android.text.TextUtils.join(" · ", regionStates.get(region)),
+                holder.row.bindRegion(region, TextUtils.join(" · ", regionStates.get(region)),
                         inRegion(region).size(), Channels.bucket(network.bucket).color, network);
             } else {
                 Channels.Channel ch = shown.get(position);
@@ -610,7 +615,7 @@ public class ChannelsScreen implements Screen {
                 String subtitle = regionCount > 0
                         ? regionCount + (regionCount == 1 ? " região ›" : " regiões ›")
                         : (item.subtitle == null ? "Ao vivo" : item.subtitle);
-                holder.row.bind(ch, item, Channels.prefs(a).isFavorite(ch.key), subtitle);
+                holder.row.bind(ch, item, Channels.isFavorite(a, ch), subtitle);
             }
             if (holder.row.hasFocus()) showFocused(holder, position);
         }

@@ -1,91 +1,90 @@
 package br.com.astralprime;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.net.Uri;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** Abre conteúdo: canal toca direto com a lista para zapping; filme/série abre o detalhe. */
-public final class Nav {
+/** Abre conteúdo: canal toca direto, com a lista para trocar de canal; filme, série e coletânea abrem a ficha. */
+final class Nav {
     private Nav() { }
 
-    public static void open(Activity a, Item it, List<Item> row, int index) {
+    /** `row` = os itens da fileira ou lista em que o cartão está. */
+    static void open(Activity a, Item it, List<Item> row) {
         if (it == null) return;
-        if ("live".equals(it.type)) {
-            List<PlayQueue.Entry> q = new ArrayList<>();
-            int start = 0;
-            for (int i = 0; i < row.size(); i++) {
-                Item x = row.get(i);
-                if (!"live".equals(x.type)) continue;
-                if (x == it) start = q.size();
-                q.add(PlayQueue.Entry.live(x));
-            }
-            PlayQueue.set(q, start);
-            a.startActivity(new Intent(a, VideoActivity.class));
-            return;
-        }
-        if ("collection".equals(it.type)) {
+        if ("live".equals(it.type)) watch(a, it, row);
+        else if ("collection".equals(it.type)) {
             Intent i = new Intent(a, DetailActivity.class);
-            i.putExtra("type", "collection");
-            i.putExtra("id", it.id);
-            i.putExtra("name", it.name);
-            i.putExtra("image", it.backdrop != null && !it.backdrop.isEmpty() ? it.backdrop : it.image);
+            i.putExtra("type", "collection").putExtra("id", it.id).putExtra("name", it.name)
+                    .putExtra("image", it.backdrop != null && !it.backdrop.isEmpty() ? it.backdrop : it.image);
             a.startActivity(i);
-            return;
         }
-        if (it.resumeMs > 0 && it.seriesId != null) {
-            Catalog.Section catalog = Catalog.peek("series");
-            Item series = null;
-            if (catalog != null) for (Item candidate : catalog.all) {
-                if (it.seriesId.equals(candidate.id)) { series = candidate; break; }
-            }
-            if (series == null) {
-                series = it.copy();
-                series.id = it.seriesId;
-                if (it.subtitle != null && it.subtitle.contains(" · "))
-                    series.name = it.subtitle.substring(0, it.subtitle.indexOf(" · "));
-            }
-            openDetail(a, series, it.id, false);
-            return;
-        }
-        if (it.resumeMs > 0 && "movie".equals(it.type)) {
-            // Continuar assistindo: volta direto ao ponto salvo.
-            String playType = it.seriesId != null ? "series" : "movie";
-            PlayQueue.Entry e = new PlayQueue.Entry(playType, it.id, it.ext == null ? "mp4" : it.ext, it.name, it.subtitle);
-            e.image = it.image; e.seriesId = it.seriesId; e.plot = it.plot; e.startPosMs = it.resumeMs; e.categoryId = it.categoryId;
-            List<PlayQueue.Entry> q = new ArrayList<>();
-            q.add(e);
-            PlayQueue.set(q, 0);
+        // Continuar assistindo: o episódio abre na ficha da série e o filme volta direto ao ponto salvo.
+        else if (it.resumeMs > 0 && it.seriesId != null) detail(a, title(it), it.id, false);
+        else if (it.resumeMs > 0) {
+            PlayQueue.Entry e = PlayQueue.Entry.movie(it);
+            e.startPosMs = it.resumeMs;
+            List<PlayQueue.Entry> queue = new ArrayList<>();
+            queue.add(e);
+            PlayQueue.set(queue, 0);
             a.startActivity(new Intent(a, VideoActivity.class));
-            return;
         }
-        detail(a, it);
+        else detail(a, it);
     }
 
-    public static void detail(Activity a, Item it) {
-        openDetail(a, it, null, false);
+    /** Botão Assistir do destaque: começa a tocar, ou continua, sem parar na ficha. */
+    static void play(Activity a, Item it, List<Item> row) {
+        boolean title = "movie".equals(it.type) || "series".equals(it.type);
+        if (title && it.resumeMs == 0) detail(a, it, null, true); else open(a, it, row);
     }
 
-    static void playTitle(Activity a, Item item) {
-        if (item.resumeMs > 0) open(a, item, java.util.Collections.singletonList(item), 0);
-        else openDetail(a, item, null, true);
+    private static void watch(Activity a, Item it, List<Item> row) {
+        List<PlayQueue.Entry> queue = new ArrayList<>();
+        int start = -1;
+        for (Item other : row) {
+            if (!"live".equals(other.type)) continue;
+            if (other == it) start = queue.size();
+            queue.add(PlayQueue.Entry.live(other));
+        }
+        if (start < 0) { start = 0; queue.clear(); queue.add(PlayQueue.Entry.live(it)); }
+        PlayQueue.set(queue, start);
+        a.startActivity(new Intent(a, VideoActivity.class));
     }
 
-    private static void openDetail(Activity a, Item it, String resumeEpisode, boolean playNow) {
+    /** A série de um episódio em andamento; nos outros casos, o próprio item. */
+    static Item title(Item it) {
+        if (it.seriesId == null) return it;
+        Catalog.Section catalog = Catalog.peek("series");
+        Item series = catalog == null ? null : catalog.find(it.seriesId);
+        if (series != null) return series;
+        series = it.ranked(0);
+        series.id = it.seriesId;
+        series.seriesId = series.subtitle = null;
+        series.resumeMs = 0;
+        series.progress = -1;
+        return series;
+    }
+
+    static void detail(Activity a, Item it) { detail(a, it, null, false); }
+
+    private static void detail(Activity a, Item it, String episode, boolean playNow) {
         Intent i = new Intent(a, DetailActivity.class);
-        if (resumeEpisode != null) i.putExtra("resume_episode", resumeEpisode);
+        if (episode != null) i.putExtra("resume_episode", episode);
         if (playNow) i.putExtra("play_now", true);
-        i.putExtra("type", it.type);
-        i.putExtra("id", it.id);
-        i.putExtra("name", it.name);
-        i.putExtra("image", it.image);
-        i.putExtra("ext", it.ext);
-        i.putExtra("cat", it.categoryId);
-        a.startActivity(i);
+        a.startActivity(i.putExtra("type", it.type).putExtra("id", it.id).putExtra("name", it.name)
+                .putExtra("image", it.image).putExtra("ext", it.ext).putExtra("cat", it.categoryId));
     }
 
-    public static void login(Activity a) {
+    /** Abre um endereço fora do app: o pagamento no navegador ou o trailer no YouTube. */
+    static boolean browse(Activity a, String url) {
+        try { a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); return true; }
+        catch (ActivityNotFoundException e) { return false; }
+    }
+
+    static void login(Activity a) {
         a.startActivity(new Intent(a, LoginActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK));
         a.finish();
     }

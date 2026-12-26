@@ -15,12 +15,18 @@ import android.widget.TextView;
 import java.util.List;
 
 /**
- * Barra de informações do canal ao vivo: dicas do controle, selo AO VIVO e qualidade, programa
- * atual com progresso, "A seguir" e a faixa de canais vizinhos para trocar sem sair do player.
+ * Barra do canal ao vivo: dicas, selo AO VIVO e qualidade, programa atual com progresso, "A seguir" e a
+ * faixa de canais vizinhos, para trocar sem sair do vídeo.
  */
-public class LiveOverlay extends FrameLayout {
+final class LiveOverlay extends FrameLayout {
 
-    public interface OnPick { void pick(int queueIndex); }
+    interface Host {
+        void leave();
+        /** Canal escolhido na faixa, pela posição na fila. */
+        void pick(int index);
+    }
+
+    private final Host host;
 
     private final TextView quality, channelLine, program, start, end, nextTitle, nextTime;
     private final ImageView logo;
@@ -28,10 +34,10 @@ public class LiveOverlay extends FrameLayout {
     private final View bar;
     private final LinearLayout nextBox, strip;
     private final HorizontalScrollView stripScroll;
-    private OnPick onPick;
 
-    public LiveOverlay(Context c) {
+    LiveOverlay(Context c, Host host) {
         super(c);
+        this.host = host;
         View shadeTop = new View(c);
         shadeTop.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, 0xCC000000, 0x00000000));
         addView(shadeTop, Ui.flp(Ui.MATCH, Ui.dp(c, 110), Gravity.TOP));
@@ -42,9 +48,12 @@ public class LiveOverlay extends FrameLayout {
         // Topo: dicas e selos.
         LinearLayout top = Ui.row(c);
         top.setPadding(Ui.dp(c, 40), Ui.dp(c, 26), Ui.dp(c, 40), 0);
-        TextView hints = Ui.text(c, "▲▼ trocar canal     OK canais     VOLTAR sair", 12, 0xFFE6E2FF, Ui.BOLD);
+        boolean touch = Ui.touch(c);
+        if (touch) top.addView(Ui.iconButton(c, R.drawable.ic_back, "Voltar", host::leave));
+        TextView hints = Ui.text(c, touch ? "Deslize para cima ou para baixo para trocar de canal"
+                : "Cima e baixo trocam de canal    ·    OK abre a lista    ·    VOLTAR sai", 12, 0xFFE6E2FF, Ui.BOLD);
         top.addView(hints, Ui.lp(0, Ui.WRAP, 1f));
-        TextView live = Ui.text(c, "● AO VIVO", 12, Ui.TEXT, Ui.BOLD);
+        TextView live = Ui.text(c, "AO VIVO", 12, Ui.TEXT, Ui.BOLD);
         live.setBackground(Ui.round(Ui.LIVE, Ui.dp(c, 6)));
         live.setPadding(Ui.dp(c, 10), Ui.dp(c, 5), Ui.dp(c, 10), Ui.dp(c, 5));
         top.addView(live);
@@ -70,7 +79,7 @@ public class LiveOverlay extends FrameLayout {
 
         LinearLayout mid = Ui.column(c);
         channelLine = Ui.text(c, "", 13, 0xFFD6D2F5, Ui.BOLD);
-        program = Ui.display(c, "", 38);
+        program = Ui.heading(c, "", 30.5f);
         program.setMaxLines(1);
         LinearLayout prog = Ui.row(c);
         start = Ui.text(c, "", 12, Ui.TEXT, Ui.BOLD);
@@ -113,28 +122,27 @@ public class LiveOverlay extends FrameLayout {
         strip = Ui.row(c);
         stripScroll = new HorizontalScrollView(c);
         stripScroll.setHorizontalScrollBarEnabled(false);
+        stripScroll.setFocusable(false);
         stripScroll.setClipToPadding(false);
         stripScroll.setPadding(0, Ui.dp(c, 8), 0, Ui.dp(c, 4));
         stripScroll.addView(strip);
-        LinearLayout.LayoutParams sp = Ui.lp(Ui.MATCH, Ui.WRAP);
-        sp.topMargin = Ui.dp(c, 18);
-        bottom.addView(stripScroll, sp);
+        bottom.addView(stripScroll, Ui.lp(Ui.MATCH, Ui.WRAP));
+        Ui.margins(stripScroll, 0, Ui.dp(c, 18), -bottom.getPaddingRight(), 0); // a faixa segue até a borda da tela
+        bottom.setClipToPadding(false);
         addView(bottom, Ui.flp(Ui.MATCH, Ui.WRAP, Gravity.BOTTOM));
     }
 
-    public void setOnPick(OnPick p) { onPick = p; }
-
     /** Atualiza a barra para o canal atual (programação pode ser null enquanto carrega). */
-    public void bind(PlayQueue.Entry e, List<Epg.Program> programs) {
+    void bind(PlayQueue.Entry e, List<Epg.Program> programs) {
         long now = System.currentTimeMillis();
-        String q = e.quality != null && !e.quality.isEmpty() ? e.quality : Catalog.quality(e.title);
-        quality.setText(q == null ? "" : q);
-        quality.setVisibility(q == null ? GONE : VISIBLE);
-        channelLine.setText((e.num != null ? e.num + " · " : "") + e.title);
+        quality.setText(e.quality);
+        quality.setVisibility(TextUtils.isEmpty(e.quality) ? GONE : VISIBLE);
         ImageLoader.load(logo, e.image, Ui.dp(getContext(), 92), R.drawable.placeholder_poster, true);
         Epg.Program cur = Epg.now(programs, now);
         Epg.Program nxt = cur != null ? Epg.next(programs, cur.end) : Epg.next(programs, now);
-        program.setText((cur != null ? cur.title : e.title).toUpperCase(java.util.Locale.ROOT));
+        // Sem programação, o nome do canal vira o título.
+        channelLine.setText(cur == null ? e.num == null ? "" : "Canal " + e.num : (e.num == null ? "" : e.num + " · ") + e.title);
+        program.setText(cur == null ? e.title : cur.title);
         if (cur != null) {
             start.setText(Epg.hhmm(cur.start));
             end.setText(Epg.hhmm(cur.end));
@@ -154,7 +162,7 @@ public class LiveOverlay extends FrameLayout {
     }
 
     /** Faixa com o canal anterior, o atual e os próximos (programa atual quando já carregado). */
-    public void bindStrip(List<PlayQueue.Entry> queue, int index) {
+    void bindStrip(List<PlayQueue.Entry> queue, int index) {
         strip.removeAllViews();
         int n = queue.size();
         if (n <= 1) { stripScroll.setVisibility(GONE); return; }
@@ -188,7 +196,7 @@ public class LiveOverlay extends FrameLayout {
             if (cur != null) prog.setText(cur.title);
             else Epg.load(e.id, (id, programs) -> { Epg.Program p = Epg.now(programs, System.currentTimeMillis()); prog.setText(p != null ? p.title : ""); });
             card.setContentDescription("Canal " + num.getText() + ", " + e.title);
-            card.setOnClickListener(v -> { if (onPick != null) onPick.pick(qi); });
+            card.setOnClickListener(v -> host.pick(qi));
             LinearLayout.LayoutParams lp = Ui.lp(Ui.dp(c, 150), Ui.dp(c, 78));
             lp.rightMargin = Ui.dp(c, 12);
             strip.addView(card, lp);
@@ -196,10 +204,10 @@ public class LiveOverlay extends FrameLayout {
     }
 
     /** Foca o cartão do canal atual na faixa. */
-    public void focusCurrent() {
+    void focusCurrent() {
         for (int i = 0; i < strip.getChildCount(); i++) if (strip.getChildAt(i).isActivated()) { strip.getChildAt(i).requestFocus(); return; }
         if (strip.getChildCount() > 0) strip.getChildAt(0).requestFocus();
     }
 
-    public boolean stripHasFocus() { return strip.hasFocus(); }
+    boolean stripHasFocus() { return strip.hasFocus(); }
 }

@@ -1,19 +1,20 @@
 package br.com.astralprime;
 
-import java.util.Locale;
 import java.util.regex.Pattern;
 
-public class Category {
-    public static final String ALL = "__all__";
-    private static final Pattern ADULT = Pattern.compile("(adult|xxx|porn|hentai|er[oó]ti|18\\+|\\+18|🔞)");
+/** Categoria do painel, como o servidor manda. */
+final class Category {
+    private static final Pattern ADULT = Rx.ci("adult|xxx|porn|hentai|er[oó]ti|18\\+|\\+18|🔞");
 
-    public final String id;
-    public final String name;
-    public final boolean adult;
+    final String id, name;
+    final String norm;    // nome em minúsculas e sem acento, como as regras do catálogo comparam
+    final boolean adult;
 
-    public Category(String id, String name) {
+    /** {@code source}: nome no painel quando a equipe trocou o que aparece; {@code marked}: adulta por decisão da equipe. */
+    Category(String id, String name, String source, boolean marked) {
         this.id = id;
-        this.name = name;
-        this.adult = name != null && ADULT.matcher(name.toLowerCase(Locale.ROOT)).find();
+        this.name = name == null || name.trim().isEmpty() ? "Sem categoria" : name.trim();
+        this.norm = Titles.norm(this.name);
+        this.adult = marked || ADULT.matcher(source == null ? this.name : source).find();
     }
 }

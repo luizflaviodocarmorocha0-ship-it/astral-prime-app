@@ -10,8 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.lifecycleScope
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.darkColorScheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -52,16 +50,14 @@ class LoginActivity : ComponentActivity() {
         val legacyPassword = prefs.getString(Api.K_PASS, "").orEmpty()
         prefs.edit().remove(Api.K_PASS).apply()
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Gold, surface = Panel)) {
-                if (loading) {
-                    CatalogLoadingScreen(shown, catalogError, onRetry = ::retryCatalog)
-                } else {
-                    LoginScreen(user, password, busy, status, { user = it }, { password = it }, onLogin = ::login)
-                }
-                LaunchedEffect(Unit) {
-                    withFrameNanos { }
-                    reportFullyDrawn()
-                }
+            BrandTheme {
+                if (loading) CatalogLoadingScreen(shown, catalogError, onRetry = ::retryCatalog)
+                else LoginScreen(user, password, busy, status, { user = it }, { password = it }, onLogin = ::login,
+                    onSite = if (Ui.touch(this)) ({ Nav.browse(this, Api.BASE); Unit }) else null)
+            }
+            LaunchedEffect(Unit) {
+                withFrameNanos { }
+                reportFullyDrawn()
             }
         }
         if (Api.hasSavedLogin()) authenticate(LoginAction.Resume)
@@ -91,7 +87,7 @@ class LoginActivity : ComponentActivity() {
                         is LoginAction.Credentials -> Api.login(action.user, action.password)
                     }
                     val profile = Api.me(false)
-                    Api.updateTrial(profile)
+                    Api.updateProfile(profile)
                     val expired = profile.optString("status") == "expirado"
                     Api.setCatalogCacheAllowed(!expired)
                     expired
@@ -139,7 +135,7 @@ class LoginActivity : ComponentActivity() {
                 403 -> {
                     expiredAccount = withContext(Dispatchers.IO) {
                         val updated = Api.me(true)
-                        Api.updateTrial(updated)
+                        Api.updateProfile(updated)
                         (updated.optString("status") == "expirado").also { Api.setCatalogCacheAllowed(!it) }
                     }
                     if (expiredAccount) enterHome()

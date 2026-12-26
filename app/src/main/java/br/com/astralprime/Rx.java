@@ -21,6 +21,9 @@ final class Rx {
         return raced != null ? raced : compiled;
     }
 
+    /** Sem diferenciar maiúsculas, inclusive as acentuadas. */
+    static Pattern ci(String regex) { return Pattern.compile(regex, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE); }
+
     /** Igual a s.matches(regex). */
     static boolean m(String s, String regex) { return p(regex).matcher(s).matches(); }
 

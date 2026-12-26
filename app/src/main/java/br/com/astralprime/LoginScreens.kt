@@ -1,5 +1,6 @@
 package br.com.astralprime
 
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -16,6 +17,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -36,6 +40,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,14 +61,20 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -71,24 +82,51 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
+import androidx.tv.material3.LocalTextStyle
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.ProvideTextStyle
 import androidx.tv.material3.Text
+import androidx.tv.material3.darkColorScheme
 import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-internal val Gold = Color(0xFFF2C35B)
-internal val Panel = Color(0xFF19152D)
+private val Gold = Color(Ui.GOLD)
+private val Panel = Color(0xFF19152D)
 private val Muted = Color(0xFFB4AFCF)
 private val Night = Color(0xFF06050F)
 private val Violet = Color(0xFF7C5CFF)
 private val Error = Color(0xFFFFA6B6)
-private val Condensed = FontFamily(Ui.DISPLAY)
+
+/** Cores, letra e tamanho do resto do app. A Manrope é um arquivo variável, que exige Android 8. */
+@OptIn(ExperimentalTextApi::class)
+@Composable
+internal fun BrandTheme(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val assets = context.assets
+    val family = remember {
+        if (Build.VERSION.SDK_INT < 26) FontFamily.Default
+        else FontFamily(listOf(500, 600, 700, 800).map { weight ->
+            Font("fonts/Manrope.ttf", assets, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
+        })
+    }
+    val density = LocalDensity.current
+    val grow = maxOf(1f, Ui.screenScale(context)) // TV Box com densidade de monitor deixaria tudo pequeno
+    MaterialTheme(colorScheme = darkColorScheme(primary = Gold, surface = Panel),
+        typography = MaterialTheme.typography.run { copy(labelLarge = labelLarge.copy(fontFamily = family)) }) {
+        CompositionLocalProvider(LocalDensity provides Density(density.density * grow, density.fontScale)) {
+            ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = family, fontWeight = FontWeight.Medium), content)
+        }
+    }
+}
 
 /** As 6 fases da tela de carregamento, com a faixa de percentual e as frases de cada uma. */
 internal object LoadingPhases {
@@ -159,6 +197,7 @@ internal fun CatalogLoadingScreen(progress: Int, error: String?, onRetry: () -> 
             radius = constraints.maxWidth * 0.42f)
         Box(Modifier.fillMaxSize().background(glow))
         val short = maxHeight < 420.dp
+        val narrow = maxWidth < 500.dp // celular em pé: a frase pode ocupar duas linhas
         Column(Modifier.align(Alignment.Center).padding(bottom = 40.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             BrandLogo(if (short) 150.dp else 210.dp)
@@ -171,7 +210,7 @@ internal fun CatalogLoadingScreen(progress: Int, error: String?, onRetry: () -> 
             val message = if (error != null) error else LoadingPhases.message(progress)
             AnimatedContent(targetState = message, label = "mensagem",
                 transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(200)) },
-                modifier = Modifier.padding(top = 26.dp).heightIn(min = 34.dp)) { text ->
+                modifier = Modifier.padding(start = 24.dp, top = 26.dp, end = 24.dp).heightIn(min = if (narrow) 62.dp else 34.dp)) { text ->
                 Text(text, color = when {
                     error != null -> Error
                     progress >= 100 -> Gold
@@ -195,7 +234,7 @@ internal fun CatalogLoadingScreen(progress: Int, error: String?, onRetry: () -> 
             Text("FASE ${phase + 1} DE ${LoadingPhases.COUNT} · ${p.name.uppercase()}",
                 color = Color(0xFF8E8AA6), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.6.sp,
                 modifier = Modifier.weight(1f).padding(bottom = 6.dp))
-            Text("$progress%", color = Gold, fontSize = 40.sp, fontFamily = Condensed, fontWeight = FontWeight.Bold)
+            Text("$progress%", color = Gold, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
         }
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x1FFFFFFF))) {
             if (progress > 0) Box(Modifier.fillMaxWidth(progress / 100f).fillMaxHeight().background(
@@ -209,7 +248,7 @@ private fun PhaseDot(icon: Int, done: Boolean, active: Boolean) {
     val size by animateDpAsState(if (active) 56.dp else 46.dp, tween(260), label = "fase")
     val fill = if (active) Gold else Color(0x0DFFFFFF)
     val ring = when { active -> Gold; done -> Gold.copy(alpha = 0.85f); else -> Color(0x2EFFFFFF) }
-    val tint = when { active -> Color(0xFF1B1404); done -> Gold; else -> Color(0x8CFFFFFF) }
+    val tint = when { active -> Color(Ui.INK); done -> Gold; else -> Color(0x8CFFFFFF) }
     Box(Modifier.size(size).background(fill, CircleShape).border(1.5.dp, ring, CircleShape),
         contentAlignment = Alignment.Center) {
         Image(painterResource(icon), null, Modifier.size(size * 0.44f), colorFilter = ColorFilter.tint(tint))
@@ -245,6 +284,7 @@ private fun StarField(modifier: Modifier) {
 internal fun LoginScreen(
     user: String, password: String, busy: Boolean, status: String,
     onUser: (String) -> Unit, onPassword: (String) -> Unit, onLogin: () -> Unit,
+    onSite: (() -> Unit)?, // só no celular: na TV não há navegador
 ) {
     val userFocus = remember { FocusRequester() }
     val passwordFocus = remember { FocusRequester() }
@@ -258,15 +298,16 @@ internal fun LoginScreen(
         val short = maxHeight < 470.dp
         val gap = if (short) 6.dp else 9.dp
         Column(
-            Modifier.align(Alignment.Center).padding(vertical = 12.dp).widthIn(max = 430.dp).fillMaxWidth()
+            Modifier.align(Alignment.Center).imePadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp).widthIn(max = 430.dp).fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color(0xFF241D4E), Color(0xFF181339))), RoundedCornerShape(24.dp))
                 .border(1.dp, Color(0x2BFFFFFF), RoundedCornerShape(24.dp))
-                .padding(horizontal = 30.dp, vertical = if (short) 16.dp else 26.dp),
+                .padding(horizontal = if (maxWidth < 400.dp) 20.dp else 30.dp, vertical = if (short) 16.dp else 26.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             BrandLogo(if (short) 54.dp else 74.dp)
-            Text("BEM-VINDO DE VOLTA", color = Color.White, fontFamily = Condensed, fontWeight = FontWeight.Bold,
-                fontSize = if (short) 26.sp else 31.sp, modifier = Modifier.padding(top = 4.dp))
+            Text("Bem-vindo de volta", color = Color.White, fontWeight = FontWeight.ExtraBold, letterSpacing = (-.4).sp,
+                fontSize = if (short) 22.sp else 26.sp, modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
             Text("Entre com o usuário e a senha do seu acesso", color = Muted, fontSize = 13.sp,
                 textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = if (short) 8.dp else 16.dp))
             FieldLabel("USUÁRIO")
@@ -310,6 +351,11 @@ internal fun LoginScreen(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
             }
+            Text(buildAnnotatedString {
+                append("Ainda não tem acesso? Teste grátis em ")
+                withStyle(SpanStyle(color = Gold, fontWeight = FontWeight.Bold)) { append("astralprime.com.br") }
+            }, color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = if (short) 4.dp else 10.dp).then(if (onSite == null) Modifier else Modifier.clickable(onClick = onSite)).padding(vertical = 6.dp))
         }
     }
 }
@@ -330,7 +376,7 @@ private fun LoginField(
     val keyboard = LocalSoftwareKeyboardController.current
     val shape = RoundedCornerShape(12.dp)
     BasicTextField(value = value, onValueChange = onChange, enabled = !busy, singleLine = true,
-        textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+        textStyle = LocalTextStyle.current.copy(color = Color.White, fontSize = 16.sp),
         cursorBrush = SolidColor(Gold),
         visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = if (masked) KeyboardType.Password else KeyboardType.Text,

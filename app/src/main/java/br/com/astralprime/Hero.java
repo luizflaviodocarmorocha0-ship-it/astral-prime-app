@@ -5,485 +5,283 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
-import android.util.LruCache;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
- * Destaque do título em foco: imagem de fundo com degradê, título grande, ficha (ano · nota ·
- * duração · gêneros · plataforma) e sinopse. Os detalhes vêm de /api/info com atraso curto, para não
- * consultar a origem a cada passo do controle.
+ * Destaque do Início, Filmes e Séries: a arte do título em foco no canto superior direito; nome (ou logo),
+ * ficha e botões à esquerda; as fileiras por cima da parte de baixo. A arte e a ficha só são buscadas quando
+ * o foco para num título, para não consultar a origem a cada passo do controle.
  */
-public class Hero extends FrameLayout {
+final class Hero extends FrameLayout {
+    private static final int ART_DELAY = 220, INFO_DELAY = 380;
+    private static final float ART_WIDTH = .704f, ART_HEIGHT = .654f;
 
-    private static final LruCache<String, JSONObject> infoCache = new LruCache<>(120);
+    private final HomeActivity a;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private final ImageView backdrop, poster;
-    private final TextView kicker, title, subtitle, meta, plot;
-    private final ImageView platLogo;
+    private final ThreadPoolExecutor loader = new ThreadPoolExecutor(2, 2, 15, TimeUnit.SECONDS,
+            new LinkedBlockingQueue<>(1), new ThreadPoolExecutor.DiscardOldestPolicy());
+    private final ImageView backdrop, cover;
     private final TitlePreview preview;
-    private final LinearLayout actions;
-    private final TextView play, details, favorite;
-    private Item current;
-    private Runnable pending;
-    private String platform;
-    private final View fadeX, fadeY;
-    private final LinearLayout col;
-    private final TextView badge;
-    private final View floor;
+    private final View side, foot, floor;
+    private final LinearLayout col, actions;
+    private final TextView badge, kicker, age, meta, play, favorite;
+    private final TitleArt name;
     private Rows.TopExit upExit;
-    private boolean fullBleed;
-    /** Filmes e Séries: sem logo acima do título (os chips já mostram a plataforma), sinopse em 2 linhas. */
-    private boolean sala;
-    private float shelfTop = BrowseScreen.HOME_SHELF_TOP;
-    private int insetLeft;
-    private int ambientBase=Ui.STAGE, ambientEnd=Ui.STAGE;
+    private Platform platform;
+    private boolean seriesPage, chips;
+    /** O cartão em foco e o título dele: a própria série, quando o cartão é um episódio em andamento. */
+    private Item current, title;
+    private JSONObject info; // a ficha dele; null enquanto não chega
 
-    public Hero(HomeActivity c, Rows rows) {
-        super(c);
-        setOutlineProvider(new android.view.ViewOutlineProvider() {
-            @Override public void getOutline(View view, android.graphics.Outline out) {
-                out.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Ui.dp(c, 19));
-            }
-        });
-        setClipToOutline(true);
-        backdrop = new ImageView(c);
+    Hero(HomeActivity a, Rows rows) {
+        super(a);
+        this.a = a;
+        loader.allowCoreThreadTimeOut(true);
+        floor = new View(a); // cor lisa atrás das fileiras
+        addView(floor);
+        backdrop = new ImageView(a);
         backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        backdrop.setAlpha(0.79f);
-        FrameLayout.LayoutParams bp = Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.END);
-        addView(backdrop, bp);
-        preview = new TitlePreview(c);
-        addView(preview, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.END));
-        fadeX = new View(c);
-        fadeX.setBackground(Ui.fade(GradientDrawable.Orientation.LEFT_RIGHT, Ui.BG, Ui.alpha(Ui.BG, 0.85f), Ui.alpha(Ui.BG, 0.15f)));
-        addView(fadeX, Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.START));
-        // Base da tela, abaixo da arte: cor lisa atrás das prateleiras.
-        floor = new View(c);
-        floor.setVisibility(GONE);
-        addView(floor, Ui.flp(Ui.MATCH, 0, Gravity.BOTTOM));
-        fadeY = new View(c);
-        fadeY.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, 0x00000000, Ui.BG));
-        addView(fadeY, Ui.flp(Ui.MATCH, Ui.dp(c, 112), Gravity.BOTTOM));
-        poster = new ImageView(c);
-        poster.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        poster.setVisibility(GONE);
-        FrameLayout.LayoutParams posterParams=Ui.flp(Ui.dp(c,160),Ui.MATCH,Gravity.END);
-        posterParams.setMargins(0,Ui.dp(c,8),Ui.dp(c,18),Ui.dp(c,8));
-        addView(poster,posterParams);
+        addView(backdrop);
+        preview = new TitlePreview(a);
+        addView(preview);
+        side = new View(a);
+        addView(side);
+        foot = new View(a);
+        addView(foot);
+        cover = new ImageView(a);
+        cover.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        addView(cover);
 
-        col = Ui.column(c);
-        col.setGravity(Gravity.BOTTOM);
-        col.setPadding(Ui.dp(c,24), 0, Ui.dp(c,12), Ui.dp(c,19));
-        kicker = Ui.kicker(c, "");
-        platLogo = new ImageView(c);
-        platLogo.setScaleType(ImageView.ScaleType.FIT_START);
-        platLogo.setAdjustViewBounds(true);
-        platLogo.setVisibility(GONE);
-        title = Ui.heading(c, "", 48);
-        title.setMaxLines(2);
-        subtitle = Ui.text(c, "", 18, Ui.SOFT, Ui.heavy(c));
-        subtitle.setSingleLine(true);
-        subtitle.setEllipsize(TextUtils.TruncateAt.END);
-        subtitle.setVisibility(GONE);
-        meta = Ui.text(c, "", 13.5f, Ui.SOFT, Ui.face(c, 600));
-        meta.setSingleLine(true);
-        meta.setEllipsize(TextUtils.TruncateAt.END);
-        plot = Ui.text(c, "", 14, 0xFFD9D5F2, Ui.MEDIUM);
-        plot.setMaxLines(2);
-        plot.setEllipsize(TextUtils.TruncateAt.END);
-        plot.setLineSpacing(Ui.dp(c, 3), 1f);
-        col.addView(platLogo, Ui.lp(Ui.WRAP, Ui.dp(c, 24)));
-        Ui.margins(platLogo, 0, 0, 0, Ui.dp(c, 8));
-        // Selo "Nº 3 HOJE" (Top 10) ao lado do tipo/categoria.
-        LinearLayout kickerRow = Ui.row(c);
-        kickerRow.setGravity(Gravity.CENTER_VERTICAL);
-        badge = Ui.text(c, "", 11, 0xFF211606, Ui.BOLD);
-        badge.setBackground(Ui.round(Ui.GOLD, Ui.dp(c, 4)));
-        badge.setPadding(Ui.dp(c, 7), Ui.dp(c, 2), Ui.dp(c, 7), Ui.dp(c, 2));
-        badge.setVisibility(GONE);
-        kickerRow.addView(badge, Ui.lp(Ui.WRAP, Ui.WRAP));
-        Ui.margins(badge, 0, 0, Ui.dp(c, 9), 0);
-        kickerRow.addView(kicker, Ui.lp(Ui.WRAP, Ui.WRAP));
-        col.addView(kickerRow, Ui.lp(Ui.MATCH, Ui.WRAP));
-        col.addView(title, Ui.lp(Ui.MATCH, Ui.WRAP));
-        col.addView(subtitle, Ui.lp(Ui.MATCH, Ui.WRAP));
-        col.addView(meta, Ui.lp(Ui.MATCH, Ui.WRAP));
-        col.addView(plot, Ui.lp(Ui.MATCH, Ui.WRAP));
-        actions = Ui.row(c);
-        actions.setVisibility(GONE);
-        col.addView(actions, Ui.lp(Ui.MATCH, Ui.WRAP));
-        play = action(c, "▶  Assistir", true, () -> {
-            if (current == null) return;
-            preview.stop();
-            if ("collection".equals(current.type)) Nav.open(c, current, java.util.Collections.singletonList(current), 0);
-            else Nav.playTitle(c, current);
-        });
-        details = action(c, "Detalhes", false, () -> {
-            if (current == null) return;
-            preview.stop();
-            Nav.detail(c, current);
-        });
-        favorite = action(c, "+ Minha lista", false, () -> {
-            if (current == null) return;
-            Store.toggleFavorite(c, current);
-            updateFavorite();
-        });
-        for (TextView button : new TextView[]{play, details, favorite}) {
-            button.setOnKeyListener((v, key, event) -> {
-                if (event.getAction() != android.view.KeyEvent.ACTION_DOWN) return false;
-                if (key == android.view.KeyEvent.KEYCODE_DPAD_DOWN) { rows.focusCurrent(); return true; }
-                if (key == android.view.KeyEvent.KEYCODE_DPAD_UP) return upExit != null && upExit.up();
-                return false;
-            });
-        }
-        Ui.margins(kickerRow, 0, 0, 0, Ui.dp(c, 6));
-        Ui.margins(meta, 0, Ui.dp(c, 8), 0, 0);
-        Ui.margins(plot, 0, Ui.dp(c, 10), 0, 0);
-        FrameLayout.LayoutParams cp = Ui.flp(Ui.MATCH, Ui.MATCH, Gravity.BOTTOM | Gravity.START);
-        cp.rightMargin = Ui.dp(c, 195);
-        addView(col, cp);
-    }
-
-    public void setPlatform(String p) { platform = p; }
-
-    /**
-     * Destaque do Início (e das salas de Filmes e Séries): arte no canto superior direito, texto e
-     * botões à esquerda, prateleira embaixo. Medidas do desenho 1280×720 convertidas para 960×540.
-     */
-    public void setFullBleed(int left) {
-        fullBleed = true;
-        insetLeft = left;
-        setClipToOutline(false);
-        backdrop.setAlpha(1f);
-        plot.setVisibility(GONE);
-        details.setVisibility(GONE);
-        platLogo.setVisibility(GONE);
-        floor.setVisibility(VISIBLE);
-        col.setGravity(Gravity.TOP);
+        col = Ui.column(a);
         col.setClipToPadding(false); // o anel do botão passa da margem
         col.setClipChildren(false);
+        LinearLayout head = Ui.row(a);
+        badge = Ui.text(a, "", 11, Ui.TEXT, Ui.BOLD);
+        badge.setPadding(Ui.dp(a, 7), Ui.dp(a, 2), Ui.dp(a, 7), Ui.dp(a, 2));
+        head.addView(badge, Ui.lp(Ui.WRAP, Ui.WRAP));
+        Ui.margins(badge, 0, 0, Ui.dp(a, 9), 0);
+        kicker = Ui.kicker(a, "");
+        kicker.setSingleLine(true);
+        kicker.setEllipsize(TextUtils.TruncateAt.END);
+        head.addView(kicker, Ui.lp(Ui.WRAP, Ui.WRAP));
+        col.addView(head, Ui.lp(Ui.MATCH, Ui.WRAP));
+        Ui.margins(head, 0, 0, 0, Ui.dp(a, 6));
+        name = new TitleArt(a);
+        col.addView(name, Ui.lp(Ui.MATCH, Ui.WRAP));
+        LinearLayout facts = Ui.row(a);
+        age = AgeBadge.create(a);
+        facts.addView(age, AgeBadge.size(a));
+        meta = Ui.text(a, "", 13.5f, Ui.SOFT, Ui.SEMI);
+        meta.setSingleLine(true);
+        meta.setEllipsize(TextUtils.TruncateAt.END);
+        facts.addView(meta, Ui.lp(Ui.WRAP, Ui.WRAP));
+        facts.setMinimumHeight(Ui.dp(a, 19)); // o selo da idade chega depois e não empurra os botões
+        col.addView(facts, Ui.lp(Ui.MATCH, Ui.WRAP));
+        Ui.margins(facts, 0, Ui.dp(a, 7), 0, 0);
+        actions = Ui.row(a);
         actions.setClipChildren(false);
-        Ui.margins(subtitle, 0, Ui.dp(getContext(), 2), 0, 0);
-        Ui.margins(meta, 0, Ui.dp(getContext(), 9), 0, 0);
-        // O anel do foco faz parte do botão: recua para o dourado alinhar com o texto.
-        Ui.margins(actions, -Ui.dp(getContext(), Ui.RING), Ui.dp(getContext(), 14), 0, 0);
-        requestLayout();
+        play = action(rows, "", true, () -> { preview.stop(); Nav.play(a, current, rows.items()); });
+        favorite = action(rows, "", false, () -> { Store.toggleFavorite(a, title); syncActions(); });
+        col.addView(actions, Ui.lp(Ui.MATCH, Ui.WRAP));
+        col.setVisibility(INVISIBLE); // sem título ainda: nada de botões vazios
+        addView(col);
+        setChips(false);
+        setPlatform(null, false);
     }
 
-    /** Para onde vai o "para cima" nos botões (menu ou chips das plataformas). */
-    void setUpExit(Rows.TopExit exit) { upExit = exit; }
-
-    boolean focusActions() {
-        return getVisibility() == VISIBLE && current != null && actions.getVisibility() == VISIBLE && play.requestFocus();
-    }
-
-    /** Volta do player/ficha: "Minha lista" pode ter mudado. */
-    void refresh() { if (current != null) syncActions(); }
-
-    private void syncActions() {
-        boolean collectionItem = "collection".equals(current.type), episode = current.seriesId != null;
-        boolean vod = "movie".equals(current.type) || "series".equals(current.type);
-        actions.setVisibility(vod || collectionItem ? VISIBLE : GONE);
-        play.setText(collectionItem ? "▶  Ver filmes" : current.resumeMs > 0 ? "▶  Continuar" : "▶  Assistir");
-        details.setVisibility(fullBleed || episode || collectionItem ? GONE : VISIBLE);
-        favorite.setVisibility(episode || collectionItem || !vod ? GONE : VISIBLE);
-        if (favorite.getVisibility() == VISIBLE) updateFavorite();
-    }
-
-    /** Chips das plataformas acima do texto empurram o destaque para baixo. */
-    void setChips(boolean visible) {
-        if (chips == visible) return;
-        chips = visible;
-        placeText();
-    }
-    private boolean chips;
-
-    private void placeText() {
-        Context c = getContext();
-        col.setPadding(insetLeft, Ui.dp(c, chips ? 122 : 103), 0, 0);
-        Ui.margins(actions, -Ui.dp(c, Ui.RING), Ui.dp(c, chips ? 4 : 14), 0, 0);
-    }
-
-    /**
-     * Capa das salas de Filmes e Séries: igual à do Início, com as prateleiras a partir de
-     * `shelfTop` (fração da altura) e espaço em cima para os chips das plataformas.
-     */
-    public void setSala(float shelfTop) {
-        sala = true;
-        this.shelfTop = shelfTop;
-        requestLayout();
-    }
-
-    /** Cores do selo (padrão dourado; nas salas, a cor da plataforma). */
-    public void setBadgeStyle(int background, int text) {
-        badge.setBackground(Ui.round(background, Ui.dp(getContext(), 4)));
-        badge.setTextColor(text);
-    }
-
-    /** Selo do Top 10 ("Nº 3 HOJE") ou null para esconder. */
-    public void setBadge(String text) {
-        badge.setVisibility(text == null ? GONE : VISIBLE);
-        if (text != null) badge.setText(text);
-    }
-
-    private TextView action(Context context, String label, boolean primary, Runnable start) {
-        TextView button = Ui.pill(context, label, primary);
+    private TextView action(Rows rows, String label, boolean primary, Runnable run) {
+        TextView button = Ui.pill(a, label, primary);
+        button.setOnClickListener(v -> { if (current != null) run.run(); });
+        button.setOnKeyListener((v, key, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (key == KeyEvent.KEYCODE_DPAD_DOWN) { rows.focusCurrent(); return true; }
+            return key == KeyEvent.KEYCODE_DPAD_UP && upExit != null && upExit.up();
+        });
         actions.addView(button);
-        button.setOnClickListener(v -> start.run());
         return button;
     }
 
-    private void updateFavorite() {
-        favorite.setText(Store.isFavorite(getContext(), current.type, current.id) ? "✓ Minha lista" : "+ Minha lista");
+    /** Para onde vai o "para cima" nos botões (menu ou plataformas). */
+    void setUpExit(Rows.TopExit exit) { upExit = exit; }
+
+    boolean focusActions() { return getVisibility() == VISIBLE && current != null && play.requestFocus(); }
+
+    /** Volta do player ou da ficha: o ponto salvo e a Minha lista podem ter mudado. */
+    void refresh() { if (current != null) syncActions(); }
+
+    /** Largura em que a arte é aberta; quem adianta a imagem usa a mesma. */
+    static int artworkWidth(Context c) { return Ui.dp(c, 960 * ART_WIDTH); }
+
+    /** A faixa das plataformas acima do texto empurra o destaque para baixo e diminui as letras. */
+    void setChips(boolean visible) {
+        chips = visible;
+        if (visible) name.measures(270, 70, 35, 29, 23, 20);
+        else name.measures(320, 82, 48, 35, 28, 23);
+        col.setPadding(a.sideInset(), visible ? Ui.dp(a, 86) + Ui.tap(a, 36) : Ui.dp(a, 103), 0, 0);
+        // O anel do foco faz parte do botão: recua para o dourado alinhar com o texto.
+        Ui.margins(actions, -Ui.dp(a, Ui.RING), Ui.dp(a, visible ? 4 : 14), 0, 0);
+        place(getWidth(), getHeight());
     }
 
-    /** Ajusta as sombras e a cor do texto pequeno ao visual da plataforma escolhida. */
-    public void setTheme(PlatformTheme t) {
-        boolean def = t == null || t.isDefault();
-        ambientBase=def?Ui.STAGE:t.bgTop;
-        ambientEnd=def?Ui.STAGE:t.bgBottom;
-        tintArtwork(null);
-        kicker.setTextColor(def ? Ui.GOLD : t.accent == Ui.TEXT ? Ui.MUTED : t.accent);
+    /** Fundo, selo e cor do texto pequeno na página de uma plataforma; null volta ao padrão Astral Prime. */
+    void setPlatform(Platform page, boolean series) {
+        platform = page;
+        seriesPage = series;
+        PlatformTheme theme = PlatformTheme.of(page);
+        int top = theme.bgTop, bottom = theme.bgBottom;
+        setBackgroundColor(top);
+        floor.setBackgroundColor(bottom);
+        side.setBackground(Ui.fade(GradientDrawable.Orientation.LEFT_RIGHT, top, Ui.alpha(top, .6f), Ui.alpha(top, 0f), Ui.alpha(top, 0f)));
+        foot.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, Ui.alpha(bottom, 0f), bottom));
+        boolean pale = page != null && (page.accent == 0xFFF2F2F2 || page.accent == 0xFFD8DAE6);
+        kicker.setTextColor(pale ? Ui.MUTED : theme.accent);
+        badge.setBackground(Ui.round(theme.accent, Ui.dp(a, 4)));
+        badge.setTextColor(page == null ? 0xFF211606 : Ui.isLight(theme.accent) ? 0xFF15110A : Ui.TEXT);
     }
 
-    /** Logo da plataforma acima do título (Netflix, Max, Globoplay...). */
-    private void showLogo(String plat) {
-        String logo = sala || fullBleed ? null : Logos.platform(plat);
-        platLogo.setVisibility(logo == null ? GONE : VISIBLE);
-        if (logo != null) ImageLoader.load(platLogo, logo, Ui.dp(getContext(), 120), android.R.color.transparent, true);
-    }
+    // ---------- Título em foco ----------
 
-    public void show(Item it, String categoryName) {
-        if (it == null) return;
+    /** `rank` = posição no Top 10 de hoje, ou 0. */
+    void show(Item it, Category category, int rank) {
+        boolean first = current == null;
         current = it;
-        syncActions();
+        col.setVisibility(VISIBLE);
+        title = Nav.title(it);
+        ui.removeCallbacksAndMessages(null);
         preview.show(it);
-        tintArtwork(null);
-        String kind = "live".equals(it.type) ? "Canal ao vivo" : "series".equals(it.type) ? "Série" : "collection".equals(it.type) ? "Coletânea de filmes" : "Filme";
-        String plat = platform != null ? platform : Catalog.platformOf(categoryName);
-        showLogo(plat);
-        if (Logos.platform(plat) != null) plat = null;
-        kicker.setText((kind + (categoryName != null && !"live".equals(it.type) ? " · " + clean(categoryName) : "")).toUpperCase(java.util.Locale.ROOT));
-        String[] name = "live".equals(it.type) || "collection".equals(it.type) ? new String[]{it.name == null ? "" : it.name, ""} : Titles.split(it.name);
-        title.setText(name[0]);
-        float size = name[0].length() > 34 ? (chips ? 23 : 28) : name[0].length() > 19 ? (chips ? 29 : 35) : (chips ? 35 : 48);
-        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ui.dp(getContext(), size));
-        int slack = Ui.slack(getContext(), size);
-        Ui.margins(title, 0, -slack, 0, -slack);
-        subtitle.setText(name[1]);
-        subtitle.setVisibility(name[1].isEmpty() ? GONE : VISIBLE);
-        List<String> m = new ArrayList<>();
-        if (yearOf(it) != null) m.add(yearOf(it));
-        if (Titles.stars(it.rating) != null) m.add(Titles.stars(it.rating));
-        if (it.genre != null && !it.genre.isEmpty()) m.add(Titles.genres(it.genre));
-        if (plat != null) m.add(plat);
-        if (it.subtitle != null) m.add(it.subtitle);
-        meta.setText(TextUtils.join("  ·  ", m));
-        plot.setText(it.plot == null ? "" : it.plot);
-        showArtwork(it.backdrop,it.image);
-        if (pending != null) ui.removeCallbacks(pending);
-        if ("movie".equals(it.type) || "series".equals(it.type)) {
-            final Item target = it;
-            pending = () -> fetch(target, categoryName);
-            ui.postDelayed(pending, 380);
-        }
+        syncActions();
+        boolean live = "live".equals(it.type), collection = "collection".equals(it.type), series = "series".equals(it.type);
+        String mark = platform != null ? platform.badge(seriesPage) : rank > 0 ? "Nº " + rank + " HOJE" : null;
+        badge.setText(mark);
+        badge.setVisibility(mark == null ? GONE : VISIBLE);
+        String kind = live ? "Canal ao vivo" : collection ? "Coletânea de filmes" : series ? "Série" : "Filme";
+        String origin = live || category == null ? "" : CategoryNames.origin(category);
+        kicker.setText((origin.isEmpty() ? kind : kind + " · " + origin).toUpperCase(Locale.ROOT));
+        String[] parts = live || collection ? new String[]{it.name == null ? "" : it.name, ""} : Titles.split(it.name);
+        name.show(parts[0], parts[1]);
+        JSONObject known = live || collection ? null : TitleInfo.cached(title);
+        info = known == null ? null : known.optJSONObject("info");
+        AgeBadge.show(age, TitleInfo.pick(info, "age"));
+        meta.setText(live || collection ? it.subtitle : TitleInfo.line(it, info));
+        name.logo(TitleInfo.pick(info, "logo"));
+        fit();
+        if (first) artwork(); else ui.postDelayed(this::artwork, ART_DELAY);
+        if (live) ui.postDelayed(this::guide, INFO_DELAY);
+        else if (!collection && info == null) ui.postDelayed(this::details, INFO_DELAY);
     }
 
-    private void fetch(Item it, String categoryName) {
-        String key = Api.user()+":"+it.key();
-        JSONObject hit = infoCache.get(key);
-        if (hit != null) { apply(it, hit, categoryName); return; }
-        new Thread(() -> {
+    private void syncActions() {
+        boolean live = "live".equals(current.type), collection = "collection".equals(current.type);
+        Ui.label(play, R.drawable.ic_play, collection ? "Ver filmes" : !live && Store.resumes(a, current) ? "Continuar" : "Assistir");
+        favorite.setVisibility(live || collection ? GONE : VISIBLE);
+        if (!live && !collection) Ui.label(favorite, Store.isFavorite(a, title.type, title.id) ? R.drawable.ic_check : R.drawable.ic_add, "Minha lista");
+    }
+
+    /** O que o canal está passando agora. */
+    private void guide() {
+        Item asked = current;
+        Epg.load(asked.id, (id, programs) -> {
+            Epg.Program now = Epg.now(programs, System.currentTimeMillis());
+            if (asked == current && now != null) meta.setText(now.title + "  ·  até " + Epg.hhmm(now.end));
+        });
+    }
+
+    private void details() {
+        Item asked = current, of = title;
+        loader.execute(() -> {
             try {
-                JSONObject j = Api.info(it.type, it.id);
-                infoCache.put(key, j);
-                ui.post(() -> apply(it, j, categoryName));
-            } catch (Exception ignore) { }
-        }).start();
+                JSONObject loaded = TitleInfo.load(of).optJSONObject("info");
+                ui.post(() -> fill(asked, loaded));
+            } catch (Api.ApiException ignored) { /* fica o que a lista já trouxe */ }
+        });
     }
 
-    private void apply(Item it, JSONObject j, String categoryName) {
-        if (it != current) return;
-        preview.details(it, j);
-        JSONObject info = j.optJSONObject("info");
-        if (info == null) return;
-        List<String> m = new ArrayList<>();
-        String year = s(info, "releasedate", "releaseDate", "year");
-        if (year.length() >= 4) m.add(year.substring(0, 4)); else if (yearOf(it) != null) m.add(yearOf(it));
-        String r = Titles.stars(s(info, "rating"));
-        if (r == null) r = Titles.stars(it.rating);
-        if (r != null) m.add(r);
-        String dur = duration(info);
-        if (dur != null) m.add(dur);
-        String genre = Titles.genres(s(info, "genre"));
-        if (!genre.isEmpty()) m.add(genre);
-        String plat = platform != null ? platform : Catalog.platformOf(categoryName);
-        if (plat != null && Logos.platform(plat) == null) m.add(plat);
-        meta.setText(TextUtils.join("  ·  ", m));
-        String p = s(info, "plot", "description");
-        if (!p.isEmpty()) plot.setText(p);
-        String bd = backdropOf(info);
-        if (bd != null) showArtwork(bd,it.image);
+    private void fill(Item asked, JSONObject loaded) {
+        if (asked != current || loaded == null) return;
+        info = loaded;
+        AgeBadge.show(age, TitleInfo.pick(info, "age"));
+        meta.setText(TitleInfo.line(asked, info));
+        name.logo(TitleInfo.pick(info, "logo"));
+        String landscape = TitleInfo.backdrop(info);
+        if (landscape != null && !landscape.equals(asked.backdrop)) reveal(backdrop, landscape, artworkWidth(a));
     }
 
-    private void showArtwork(String landscape,String cover) {
-        Item selected=current;
-        if (landscape != null && !landscape.isEmpty() && !landscape.startsWith(ImageLoader.ASSET)) {
-            backdrop.setVisibility(VISIBLE);
-            poster.setVisibility(GONE);
-            ImageLoader.load(backdrop,landscape,Ui.dp(getContext(),fullBleed?960:600),0,false,
-                    bitmap -> { if(selected==current)tintArtwork(bitmap); });
-            return;
-        }
+    // ---------- Arte ----------
+
+    /** Imagem horizontal da ficha ou da lista; sem ela, a capa (ou o logo do canal), que só sai quando a horizontal chega. */
+    private void artwork() {
+        String landscape = TitleInfo.backdrop(info);
+        if (landscape == null) landscape = current.backdrop;
         backdrop.setVisibility(GONE);
-        poster.setVisibility(cover==null || cover.startsWith(ImageLoader.ASSET) ? GONE : VISIBLE);
-        if(poster.getVisibility()==VISIBLE) ImageLoader.load(poster,cover,Ui.dp(getContext(),190),0,false,
-                bitmap -> { if(selected==current)tintArtwork(bitmap); });
+        cover.setVisibility(GONE);
+        if (TextUtils.isEmpty(landscape)) poster(); else reveal(backdrop, landscape, artworkWidth(a));
+    }
+
+    private void poster() { if (!TextUtils.isEmpty(current.image)) reveal(cover, current.image, Ui.dp(a, 190)); }
+
+    private void reveal(ImageView view, String url, int width) {
+        view.animate().cancel();
+        view.setAlpha(0f);
+        view.setVisibility(VISIBLE);
+        view.setTag(R.id.img_failed, view == backdrop ? (Runnable) this::poster : null);
+        ImageLoader.load(view, url, width, android.R.color.transparent, false, image -> {
+            view.animate().alpha(1f).setDuration(240).start();
+            if (view == backdrop) cover.setVisibility(GONE);
+        });
+    }
+
+    // ---------- Medidas: desenho de 960 × 540 ----------
+
+    /** Nome comprido diminui mais um passo enquanto os botões encostarem nas fileiras. */
+    private void fit() {
+        if (current == null || getHeight() == 0) return;
+        name.reset();
+        int width = MeasureSpec.makeMeasureSpec(a.sideInset() + Ui.dp(a, 420), MeasureSpec.EXACTLY);
+        int limit = Math.round(getHeight() * BrowseScreen.SHELF_TOP);
+        do col.measure(width, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        while (col.getMeasuredHeight() > limit && name.smaller());
     }
 
     @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
-        if (width <= 0 || width == oldWidth) return;
-        FrameLayout.LayoutParams artwork = (FrameLayout.LayoutParams) backdrop.getLayoutParams();
-        int artHeight = Math.round(height * .654f);
-        artwork.width = fullBleed ? Math.round(width * .704f) : width * 3 / 4;
-        if (fullBleed) { artwork.height = artHeight; artwork.gravity = Gravity.TOP | Gravity.END; }
-        backdrop.setLayoutParams(artwork);
-        FrameLayout.LayoutParams video = (FrameLayout.LayoutParams) preview.getLayoutParams();
-        video.width = artwork.width;
-        if (fullBleed) { video.height = artwork.height; video.gravity = artwork.gravity; }
-        preview.setLayoutParams(video);
-        if (fullBleed) {
-            FrameLayout.LayoutParams side = (FrameLayout.LayoutParams) fadeX.getLayoutParams();
-            side.width = artwork.width + Ui.dp(getContext(), 2); side.height = artHeight; side.gravity = Gravity.TOP | Gravity.END;
-            fadeX.setLayoutParams(side);
-            FrameLayout.LayoutParams shade = (FrameLayout.LayoutParams) fadeY.getLayoutParams();
-            shade.topMargin = Math.round(height * .375f); shade.height = artHeight - shade.topMargin + 1; shade.gravity = Gravity.TOP;
-            fadeY.setLayoutParams(shade);
-            FrameLayout.LayoutParams base = (FrameLayout.LayoutParams) floor.getLayoutParams();
-            base.height = height - artHeight;
-            floor.setLayoutParams(base);
-            placeText();
-            FrameLayout.LayoutParams text = (FrameLayout.LayoutParams) col.getLayoutParams();
-            text.rightMargin = 0;
-            text.width = insetLeft + Ui.dp(getContext(), 420);
-            col.setLayoutParams(text);
-            FrameLayout.LayoutParams cover = (FrameLayout.LayoutParams) poster.getLayoutParams();
-            cover.height = Math.round(height * .42f);
-            cover.width = cover.height * 2 / 3;
-            cover.gravity = Gravity.TOP | Gravity.END;
-            cover.setMargins(0, Ui.dp(getContext(), chips ? 116 : 78), Ui.dp(getContext(), 60), 0);
-            poster.setLayoutParams(cover);
-            // Medidas trocadas no meio da passada de layout só valem na próxima.
-            post(this::requestLayout);
-        }
+        place(width, height);
+        // Medidas trocadas no meio da passada de layout só valem na próxima.
+        post(() -> { fit(); requestLayout(); });
     }
 
-    private void tintArtwork(android.graphics.Bitmap bitmap) {
-        if (fullBleed) {
-            // Fundo liso: o degradê fica só sobre a arte, como no desenho.
-            setBackgroundColor(ambientBase);
-            floor.setBackgroundColor(ambientEnd);
-            fadeX.setBackground(Ui.fade(GradientDrawable.Orientation.LEFT_RIGHT, ambientBase, Ui.alpha(ambientBase, .6f), Ui.alpha(ambientBase, 0f), Ui.alpha(ambientBase, 0f)));
-            fadeY.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, Ui.alpha(ambientEnd, 0f), ambientEnd));
-            return;
-        }
-        int tone=ambientBase;
-        if(bitmap!=null&&!bitmap.isRecycled()){
-            float[] hsv=new float[3];
-            float best=0;
-            int picked=0;
-            for(int row=1;row<8;row++)for(int col=1;col<8;col++){
-                int color=bitmap.getPixel(col*(bitmap.getWidth()-1)/8,row*(bitmap.getHeight()-1)/8);
-                android.graphics.Color.colorToHSV(color,hsv);
-                float value=hsv[1]*hsv[2]*(1.25f-hsv[2]);
-                if(value>best){ best=value; picked=color; }
-            }
-            if(best>0.1f){
-                android.graphics.Color.colorToHSV(picked,hsv);
-                hsv[1]=Math.min(.65f,hsv[1]);
-                hsv[2]=.28f;
-                tone=android.graphics.Color.HSVToColor(hsv);
-            }
-        }
-        setBackground(Ui.fade(GradientDrawable.Orientation.TR_BL,tone,ambientBase,ambientEnd));
-        fadeX.setBackground(Ui.fade(GradientDrawable.Orientation.LEFT_RIGHT,Ui.alpha(tone,.9f),Ui.alpha(ambientBase,.48f),0x00000000));
-        fadeY.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM,0x00000000,Ui.alpha(ambientEnd,.54f),ambientEnd));
+    private void place(int width, int height) {
+        if (width == 0) return;
+        int artWidth = Math.round(width * ART_WIDTH), artHeight = Math.round(height * ART_HEIGHT), shade = Math.round(height * .375f);
+        backdrop.setLayoutParams(Ui.flp(artWidth, artHeight, Gravity.TOP | Gravity.END));
+        preview.setLayoutParams(Ui.flp(artWidth, artHeight, Gravity.TOP | Gravity.END));
+        side.setLayoutParams(Ui.flp(artWidth + Ui.dp(a, 2), artHeight, Gravity.TOP | Gravity.END));
+        FrameLayout.LayoutParams at = Ui.flp(Ui.MATCH, artHeight - shade + 1, Gravity.TOP);
+        at.topMargin = shade;
+        foot.setLayoutParams(at);
+        floor.setLayoutParams(Ui.flp(Ui.MATCH, height - artHeight, Gravity.BOTTOM));
+        int tall = Math.round(height * (chips ? .365f : .42f));
+        at = Ui.flp(tall, tall, Gravity.TOP | Gravity.END);
+        at.setMargins(0, chips ? Ui.dp(a, 80) + Ui.tap(a, 36) : Ui.dp(a, 78), Ui.dp(a, 34), 0);
+        cover.setLayoutParams(at);
+        col.setLayoutParams(Ui.flp(a.sideInset() + Ui.dp(a, 420), Ui.MATCH, Gravity.TOP | Gravity.START));
     }
 
-    /** Ano informado pela origem ou, na falta dele, o que vem no nome do catálogo. */
-    private static String yearOf(Item it) {
-        if (it.year != null && !it.year.isEmpty()) return it.year.length() > 4 ? it.year.substring(0, 4) : it.year;
-        int y = "movie".equals(it.type) || "series".equals(it.type) ? Catalog.year(it) : 0;
-        return y > 0 ? String.valueOf(y) : null;
-    }
-
-    public static String backdropOf(JSONObject info) {
-        JSONArray arr = info.optJSONArray("backdrop_path");
-        if (arr != null && arr.length() > 0) { String b = arr.optString(0, ""); if (!b.isEmpty()) return b; }
-        String b = info.optString("backdrop_path", "");
-        if (!b.isEmpty() && !b.startsWith("[")) return b;
-        return null;
-    }
-
-    public static String duration(JSONObject info) {
-        if (info == null) return null;
-        long secs = info.optLong("duration_secs", 0);
-        if (secs > 0) return formatDuration(secs);
-        String d = s(info, "duration", "runtime");
-        if (d.matches("(?:\\d{1,3}:)?[0-5]?\\d:[0-5]\\d")) {
-            String[] p = d.split(":");
-            secs = 0;
-            for (String part : p) secs = secs * 60 + Integer.parseInt(part);
-            return formatDuration(secs);
-        }
-        return d.isEmpty() || d.matches("(?i)0+(?:\\s*(?:min|m|s))?") ? null : d;
-    }
-
-    static String formatDuration(long seconds) {
-        if (seconds <= 0) return null;
-        if (seconds < 60) return "<1 min";
-        long h = seconds / 3600, min = seconds % 3600 / 60;
-        return h > 0 ? h + "h" + String.format(java.util.Locale.ROOT, "%02d", min) : min + " min";
-    }
-
-    public static String rating(String r) {
-        if (r == null) return null;
-        try {
-            double v = Double.parseDouble(r.replace(',', '.'));
-            if (v <= 0) return null;
-            return String.format(java.util.Locale.ROOT, "%.1f", v);
-        } catch (Exception e) { return null; }
-    }
-
-    static String s(JSONObject o, String... keys) {
-        if (o == null) return "";
-        for (String k : keys) {
-            String v = o.optString(k, "");
-            if (v != null && !v.trim().isEmpty() && !"null".equals(v.trim())) return v.trim();
-        }
-        return "";
-    }
-
-    /** Tira prefixos técnicos comuns dos nomes de categoria ("FILMES | AÇÃO" → "Ação"). */
-    static String clean(String category) {
-        if (category == null) return "";
-        String c = category.replaceAll("^[^|:]*[|:]\\s*", "").replaceAll("(?i)^(filmes?|s[eé]ries?)\\s*-\\s*(?=\\S)", "").replaceAll("[\\s*]+$", "").trim();
-        return c.isEmpty() ? category.trim() : c;
-    }
-
-    public void release() {
-        if (pending != null) ui.removeCallbacks(pending);
+    void release() {
+        ui.removeCallbacksAndMessages(null);
+        loader.shutdownNow();
         preview.dispose();
     }
 }
