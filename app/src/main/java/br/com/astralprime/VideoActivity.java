@@ -29,6 +29,7 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.HttpDataSource;
@@ -93,6 +94,7 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
     private int routeIdx, token, retries;
     private boolean fromCache, skipCache, liveWindowRecovered;
     private volatile boolean stocked; // há vídeo guardado para mostrar
+    private volatile boolean opening, unusable; // canal ainda sem a primeira imagem; versão fora do ar ou em formato que o aparelho não abre
 
     // Quedas: o que já tocava volta sozinho por até 5 min. Depois de 1 min tocando bem, a próxima conta do zero.
     private static final long INSIST_MS = 5 * 60_000L, STEADY_MS = 60_000;
@@ -149,8 +151,14 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
         // Queda curta da rede: insiste enquanto há vídeo guardado. Sem ele, ou se o servidor recusar, passa logo adiante.
         DefaultLoadErrorHandlingPolicy patience = new DefaultLoadErrorHandlingPolicy(12) {
             @Override public long getRetryDelayMsFor(@NonNull LoadErrorInfo info) {
-                boolean refused = info.exception instanceof HttpDataSource.InvalidResponseCodeException
-                        && ((HttpDataSource.InvalidResponseCodeException) info.exception).responseCode < 500;
+                int code = info.exception instanceof HttpDataSource.InvalidResponseCodeException
+                        ? ((HttpDataSource.InvalidResponseCodeException) info.exception).responseCode : 0;
+                // Canal que nem chegou a abrir: a segunda recusa basta, e sem os blocos do vídeo a versão está fora do ar.
+                if (opening && code >= 400 && info.errorCount > 1) {
+                    unusable = info.mediaLoadData.dataType == C.DATA_TYPE_MEDIA;
+                    return C.TIME_UNSET;
+                }
+                boolean refused = code > 0 && code < 500;
                 return info.errorCount <= 3 || stocked && !refused ? super.getRetryDelayMsFor(info) : C.TIME_UNSET;
             }
         };
@@ -163,6 +171,13 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
         player.addListener(new Player.Listener() {
             @Override public void onPlayerError(@NonNull PlaybackException error) { handleError(error); }
             @Override public void onRenderedFirstFrame() { firstFrame(); }
+            @Override public void onTracksChanged(@NonNull Tracks tracks) {
+                if (!tracks.containsType(C.TRACK_TYPE_VIDEO) || tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, true)) return;
+                // Sem decodificador para a imagem (H.265 em aparelho antigo), o player seguiria só com o som.
+                player.stop();
+                unusable = true;
+                if (live) dropped("source"); else showError("Este aparelho não reproduz o formato deste vídeo.");
+            }
             @Override public void onPlaybackStateChanged(int state) {
                 stocked = state == Player.STATE_READY;
                 if (stocked) ready();
@@ -322,6 +337,8 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
             liveWindowRecovered = false;
         }
         live = "live".equals(e.type);
+        opening = live && lostAt == 0;
+        unusable = false;
         if (!again) view.requestFocus();
         if (live) Channels.prefs(this).touch(e);
         else {
@@ -417,7 +434,7 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
     private void firstFrame() {
         if (trackedEntry == null) return;
         telemetry.rendered(trackedEntry);
-        fromCache = false;
+        fromCache = opening = false;
         if (playingAt == 0) playingAt = SystemClock.elapsedRealtime();
         liveWindowRecovered = false;
         warmNeighbors();
@@ -455,6 +472,7 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
             wanted = queue.get(idx);
         }
         playingAt = 0;
+        if (live && unusable && trySibling()) return;
         if (fromCache) {
             // A rota guardada falhou (sessão renovada, por exemplo): pede uma nova ao servidor.
             skipCache = true;
@@ -465,7 +483,7 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
         }
         long at = live ? 0 : Math.max(0, player.getCurrentPosition());
         if (at > 0) queue.get(idx).startPosMs = at; // vale também para "Tentar de novo"
-        if (routeIdx + 1 < routes.size()) { routeIdx++; startRoute(at); return; }
+        if (!unusable && routeIdx + 1 < routes.size()) { routeIdx++; startRoute(at); return; }
         if (retryLater()) return;
         if (live && trySibling()) return;
         if (live && insist("O canal caiu. Tentando de novo…", 10000)) { triedIds.clear(); backToWanted(); return; }

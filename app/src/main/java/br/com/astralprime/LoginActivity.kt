@@ -127,7 +127,7 @@ class LoginActivity : ComponentActivity() {
                 .putLong(LAST_LOAD_MS, android.os.SystemClock.elapsedRealtime() - loadStart).apply()
             // Termina a contagem até 100% e deixa "Tudo pronto!" visível por um instante.
             while (shown < 100) delay(16)
-            delay(750)
+            delay(150)
             enterHome()
         } catch (error: Api.ApiException) {
             when (error.code) {
@@ -151,7 +151,7 @@ class LoginActivity : ComponentActivity() {
      * carregamento levou da última vez neste aparelho (estimativa de 18 s na primeira): até esse
      * tempo o número vai a 90%; se demorar mais, segue cada vez mais devagar rumo a 98%. Se o
      * andamento real estiver à frente, o número acelera um pouco para alcançá-lo; quando tudo
-     * termina, completa até 100% em cerca de 1,5 s.
+     * termina, completa até 100% em menos de meio segundo.
      */
     private fun startLoading() {
         animation?.cancel()
@@ -178,8 +178,8 @@ class LoginActivity : ComponentActivity() {
                 val paced = if (f < 1f) 90f * f else 90f + 8f * (1f - kotlin.math.exp(-(f - 1f) * 1.5f))
                 val goal = if (done) 100f else maxOf(paced, minOf(real, 98f))
                 val gap = goal - value
-                // Velocidade suave: alcança o alvo aos poucos (máx. 18%/s; 40%/s só no fim).
-                val perSecond = if (gap > 0f) (gap * 1.6f).coerceIn(1.2f, if (done) 40f else 18f) else 0.4f
+                // Velocidade suave: alcança o alvo aos poucos (máx. 18%/s) e só corre no fim.
+                val perSecond = if (done) 250f else if (gap > 0f) (gap * 1.6f).coerceIn(1.2f, 18f) else 0.4f
                 value = minOf(if (done) 100f else 98f, value + perSecond * step)
                 val whole = value.toInt()
                 if (whole != shown) shown = whole

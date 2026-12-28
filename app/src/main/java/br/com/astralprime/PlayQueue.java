@@ -58,7 +58,7 @@ final class PlayQueue {
         Channels.Lineup lineup = Channels.current();
         List<Entry> queue = new ArrayList<>();
         int start = -1;
-        if (lineup != null) for (Channels.Channel each : lineup.bucket(channel.bucket)) {
+        if (lineup != null) for (Channels.Channel each : lineup.around(channel)) {
             if (each == channel) start = queue.size();
             queue.add(Channels.entry(c, each));
         }

@@ -24,6 +24,7 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -45,7 +46,7 @@ final class ChannelPreview extends LinearLayout {
     private Item selected;
     private ChannelListRow selectedRow;
     private boolean previewAllowed;
-    private String fallbackLogo;
+    private String fallbackLogo, badge;
     private int generation;
 
     ChannelPreview(Context c) {
@@ -140,6 +141,7 @@ final class ChannelPreview extends LinearLayout {
         selectedRow = row;
         previewAllowed = allowVideo && Api.severalScreens; // com uma tela só, a prévia derrubaria quem está assistindo
         fallbackLogo = art;
+        badge = "AO VIVO";
         setVisibility(VISIBLE);
         number.setText(item.num);
         channel.setText(item.name);
@@ -180,32 +182,25 @@ final class ChannelPreview extends LinearLayout {
         if (program != null) view.setText(Epg.hhmm(program.start) + "   " + program.title);
     }
 
-    void region(String title, String detail, List<String> states, List<Channels.Channel> channels, String art, ChannelListRow row) {
+    void group(Channels.Channel network, Channels.Group group, ChannelListRow row) {
         stop();
         selected = null;
         selectedRow = row;
-        fallbackLogo = art;
+        fallbackLogo = network.logo;
         setVisibility(VISIBLE);
         number.setText("");
-        channel.setText(title);
-        area.setText("");
+        channel.setText(network.name);
+        area.setText(TextUtils.join(" · ", group.states));
         quality.setVisibility(GONE);
         timing.setVisibility(GONE);
-        first.setVisibility(GONE);
-        second.setVisibility(GONE);
-        program.setText(detail);
-        area.setText(TextUtils.join(" · ", states));
-        if (!channels.isEmpty()) {
-            first.setText(channels.size() + (channels.size() == 1 ? " canal" : " canais"));
-            first.setVisibility(VISIBLE);
-            StringBuilder names = new StringBuilder();
-            for (int i = 0; i < Math.min(3, channels.size()); i++) {
-                if (i > 0) names.append("  ·  ");
-                names.append(channels.get(i).name);
-            }
-            second.setText(names);
-            second.setVisibility(VISIBLE);
-        }
+        program.setText(group.name);
+        first.setText(group.total());
+        first.setVisibility(VISIBLE);
+        List<String> names = new ArrayList<>();
+        for (Channels.Channel ch : group.channels.subList(0, Math.min(3, group.channels.size()))) names.add(ch.name);
+        second.setText(TextUtils.join("  ·  ", names));
+        second.setVisibility(VISIBLE);
+        badge = group.states.isEmpty() ? "CANAIS" : "REGIÕES";
         showArtwork();
     }
 
@@ -213,7 +208,7 @@ final class ChannelPreview extends LinearLayout {
         logo.setVisibility(VISIBLE);
         cover.setVisibility(VISIBLE);
         playerView.setVisibility(INVISIBLE);
-        label.setText(selected == null ? "REGIÕES" : "AO VIVO");
+        label.setText(badge);
         String name = selected == null ? String.valueOf(channel.getText()) : selected.name;
         monogram.setText(Logos.initials(name));
         monogram.setVisibility(VISIBLE);

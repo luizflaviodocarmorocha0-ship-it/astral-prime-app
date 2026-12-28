@@ -22,10 +22,8 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -51,14 +49,13 @@ public class ChannelsScreen implements Screen {
     private final ChannelAdapter adapter = new ChannelAdapter();
     private Channels.Lineup lineup;
     private String bucket = FAV, filter;
+    // Emissora aberta (network) mostra primeiro os grupos dela (regiões e canais temáticos) e, escolhido um (group), os canais dele.
     private Channels.Channel network;
-    private String networkRegion;
-    private Map<String, List<String>> regionStates = Collections.emptyMap();
-    private List<String> regions = Collections.emptyList();
-    private final Map<String, List<Channels.Channel>> affiliates = new HashMap<>();
+    private List<Channels.Group> groups = Collections.emptyList();
+    private Channels.Group group;
     private int rememberedChannel;
     private int rememberedNetwork;
-    private int rememberedRegion;
+    private int rememberedGroup;
     private List<Channels.Channel> shown = new ArrayList<>();
     private Runnable pendingSelect;
     private boolean requestingAdultPin;
@@ -323,9 +320,8 @@ public class ChannelsScreen implements Screen {
         bucket = id;
         filter = null;
         network = null;
-        networkRegion = null;
-        rememberedChannel = rememberedNetwork = rememberedRegion = 0;
-        affiliates.clear();
+        group = null;
+        rememberedChannel = rememberedNetwork = rememberedGroup = 0;
         for (int i = 0; i < cats.getChildCount(); i++) cats.getChildAt(i).setActivated(id.equals(cats.getChildAt(i).getTag()));
         String label = FAV.equals(id) ? "Favoritos" : RECENT.equals(id) ? "Recentes" : Channels.bucket(id).label;
         title.setText(label);
@@ -383,18 +379,18 @@ public class ChannelsScreen implements Screen {
         boolean touch = Ui.touch(a);
         String trail = "Canais";
         if (network != null) trail += "  ›  Abertos  ›  " + network.name;
-        if (networkRegion != null) trail += "  ›  " + networkRegion;
+        if (group != null) trail += "  ›  " + group.name;
         breadcrumb.setText(trail);
         if (network != null) {
-            if (networkRegion == null) {
+            if (group == null) {
                 shown = Collections.emptyList();
                 title.setText(network.name);
-                count.setText(regions.size() + (regions.size() == 1 ? " região" : " regiões"));
+                count.setText(Channels.reach(network));
                 footer.setText(touch ? "" : "OK escolhe a região    ·    VOLTAR retorna aos canais");
             } else {
-                shown = affiliates.get(networkRegion);
-                title.setText(networkRegion);
-                count.setText(shown.size() + (shown.size() == 1 ? " canal" : " canais"));
+                shown = group.channels;
+                title.setText(group.name);
+                count.setText(group.total());
                 footer.setText(touch ? "Segure o canal para favoritar e ver versões" : "OK assiste    ·    Segure OK para favoritar e ver versões    ·    VOLTAR retorna às regiões");
             }
             status.setVisibility(View.GONE);
@@ -429,7 +425,9 @@ public class ChannelsScreen implements Screen {
         }
     }
 
-    private int entryCount() { return network != null && networkRegion == null ? regions.size() : shown.size(); }
+    private boolean choosing() { return network != null && group == null; }
+
+    private int entryCount() { return choosing() ? groups.size() : shown.size(); }
 
     private void focusChannels() {
         if (entryCount() > 0) channelList.focusPosition(rememberedChannel);
@@ -437,38 +435,23 @@ public class ChannelsScreen implements Screen {
 
     private void openNetwork(Channels.Channel channel, int position) {
         network = channel;
-        networkRegion = null;
+        groups = Channels.groups(channel);
+        group = null;
         rememberedNetwork = position;
         rememberedChannel = 0;
-        regionStates = Channels.macroRegions(channel);
-        regions = new ArrayList<>(regionStates.keySet());
-        affiliates.clear();
-        String preferred = Channels.region(a);
-        for (int i = 0; i < regions.size(); i++) {
-            if (regions.get(i).equals(Channels.macroRegion(preferred))) { rememberedChannel = i; break; }
-        }
+        String preferred = Channels.macroRegion(Channels.region(a));
+        for (int i = 0; i < groups.size(); i++) if (groups.get(i).name.equals(preferred)) rememberedChannel = i;
         showList();
         focusChannels();
     }
 
-    private List<Channels.Channel> inRegion(String region) {
-        List<Channels.Channel> list = affiliates.get(region);
-        if (list == null) {
-            list = new ArrayList<>();
-            for (String uf : regionStates.get(region)) list.addAll(Channels.regionalAffiliates(network, uf));
-            affiliates.put(region, list);
-        }
-        return list;
-    }
-
     /** A região abre já na afiliada do estado escolhido em Organizar canais. */
-    private void openRegion(int position) {
-        rememberedRegion = position;
-        networkRegion = regions.get(position);
-        String home = Channels.region(a);
-        List<Channels.Channel> list = inRegion(networkRegion);
+    private void openGroup(int position) {
+        rememberedGroup = position;
+        group = groups.get(position);
         rememberedChannel = 0;
-        for (int i = list.size() - 1; i > 0; i--) if (TextUtils.equals(list.get(i).variants.get(0).uf, home)) rememberedChannel = i;
+        String home = Channels.region(a);
+        for (int i = group.channels.size() - 1; i > 0; i--) if (TextUtils.equals(group.channels.get(i).variants.get(0).uf, home)) rememberedChannel = i;
         showList();
         focusChannels();
     }
@@ -479,7 +462,7 @@ public class ChannelsScreen implements Screen {
 
     private boolean backInList() {
         if (network == null) return false;
-        if (networkRegion != null) { networkRegion = null; rememberedChannel = rememberedRegion; }
+        if (group != null) { group = null; rememberedChannel = rememberedGroup; }
         else { network = null; rememberedChannel = rememberedNetwork; }
         showList();
         focusChannels();
@@ -487,7 +470,7 @@ public class ChannelsScreen implements Screen {
     }
 
     private Item playable(Channels.Channel channel) {
-        return networkRegion == null ? Channels.asItem(a, channel) : Channels.asItem(channel, Channels.pick(a, channel, channel.variants.get(0).uf));
+        return group == null ? Channels.asItem(a, channel) : Channels.asItem(channel, Channels.pick(a, channel, channel.variants.get(0).uf));
     }
 
     // ---------------------------------------------------------------- reprodução
@@ -524,7 +507,7 @@ public class ChannelsScreen implements Screen {
         ChannelAdapter() { setHasStableIds(true); } // refazer a lista na volta do player mantém o foco na mesma linha
 
         @Override public long getItemId(int position) {
-            return (network != null && networkRegion == null ? regions.get(position) : shown.get(position).variants.get(0).item.id).hashCode();
+            return (choosing() ? groups.get(position).name : shown.get(position).variants.get(0).item.id).hashCode();
         }
 
         final class Holder extends RecyclerView.ViewHolder {
@@ -542,7 +525,7 @@ public class ChannelsScreen implements Screen {
             row.setOnClickListener(v -> {
                 int position = holder.getBindingAdapterPosition();
                 if (position == RecyclerView.NO_POSITION) return;
-                if (network != null && networkRegion == null) { openRegion(position); return; }
+                if (choosing()) { openGroup(position); return; }
                 Channels.Channel channel = shown.get(position);
                 if (network == null && "abertos".equals(bucket) && channel.broadcaster)
                     openNetwork(channel, position);
@@ -550,10 +533,10 @@ public class ChannelsScreen implements Screen {
             });
             row.setOnLongClickListener(v -> {
                 int p = holder.getBindingAdapterPosition();
-                if (p == RecyclerView.NO_POSITION || (network != null && networkRegion == null)) return false;
+                if (p == RecyclerView.NO_POSITION || choosing()) return false;
                 List<Channels.Channel> active = shown;
                 Channels.Channel target = active.get(p);
-                List<Channels.Variant> versions = networkRegion == null ? target.inRegion(Channels.region(a)) : target.variants;
+                List<Channels.Variant> versions = group == null ? target.inRegion(Channels.region(a)) : target.variants;
                 ChannelDialogs.versions(a, target, versions, playable(target).id, () -> toggleFavorite(target), version -> {
                     Channels.prefs(a).setChannelQuality(target.key, version.quality.isEmpty() ? "HD" : version.quality);
                     notifyItemChanged(p);
@@ -574,15 +557,15 @@ public class ChannelsScreen implements Screen {
                     return true;
                 }
                 if (code == KeyEvent.KEYCODE_DPAD_UP && p == 0 && focusActiveChip()) return true;
-                if (code == KeyEvent.KEYCODE_DPAD_RIGHT && network != null && networkRegion == null) {
-                    openRegion(p);
+                if (code == KeyEvent.KEYCODE_DPAD_RIGHT && choosing()) {
+                    openGroup(p);
                     return true;
                 }
                 if (code == KeyEvent.KEYCODE_DPAD_RIGHT && network == null && "abertos".equals(bucket) && shown.get(p).broadcaster) {
                     openNetwork(shown.get(p), p);
                     return true;
                 }
-                if (network != null && networkRegion == null) return false;
+                if (choosing()) return false;
                 if (code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_BOOKMARK || code == KeyEvent.KEYCODE_PROG_YELLOW) {
                     toggleFavorite(shown.get(p));
                     return true;
@@ -596,29 +579,20 @@ public class ChannelsScreen implements Screen {
         private void showFocused(Holder holder, int position) {
             if (position == RecyclerView.NO_POSITION || position >= entryCount()) return;
             rememberedChannel = position;
-            if (network != null && networkRegion == null) {
-                String region = regions.get(position);
-                preview.region(network.name, region, regionStates.get(region), inRegion(region), network.logo, holder.row);
-            } else {
+            if (choosing()) preview.group(network, groups.get(position), holder.row);
+            else {
                 Channels.Channel ch = shown.get(position);
                 preview.show(playable(ch), ch.logo, !Channels.ADULT.equals(ch.bucket), holder.row);
             }
         }
 
         @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
-            if (network != null && networkRegion == null) {
-                String region = regions.get(position);
-                holder.row.bindRegion(region, TextUtils.join(" · ", regionStates.get(region)),
-                        inRegion(region).size(), Channels.bucket(network.bucket).color, network);
-            } else {
+            if (choosing()) holder.row.bindGroup(groups.get(position), network);
+            else {
                 Channels.Channel ch = shown.get(position);
                 Item item = playable(ch);
-                int regionCount = network == null && "abertos".equals(bucket) && ch.broadcaster
-                        ? Channels.macroRegions(ch).size() : 0;
-                String subtitle = regionCount > 0
-                        ? regionCount + (regionCount == 1 ? " região ›" : " regiões ›")
-                        : (item.subtitle == null ? "Ao vivo" : item.subtitle);
-                holder.row.bind(ch, item, Channels.isFavorite(a, ch), subtitle);
+                boolean opens = network == null && "abertos".equals(bucket) && ch.broadcaster;
+                holder.row.bind(ch, item, Channels.isFavorite(a, ch), opens ? Channels.reach(ch) + " ›" : item.subtitle == null ? "Ao vivo" : item.subtitle);
             }
             if (holder.row.hasFocus()) showFocused(holder, position);
         }

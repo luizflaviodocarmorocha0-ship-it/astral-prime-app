@@ -86,19 +86,19 @@ final class ChannelListRow extends LinearLayout {
     }
 
     /** Região de uma emissora: mostra a logo da emissora (sigla da região só enquanto ela não carrega). */
-    void bindRegion(String label, String states, int total, int color, Channels.Channel network) {
+    void bindGroup(Channels.Group group, Channels.Channel network) {
         selected = null;
         number.setText("›");
-        initials.setText(Logos.initials(label));
+        initials.setText(Logos.initials(group.name));
         initials.setTextColor(Ui.TEXT);
         initials.setVisibility(View.VISIBLE);
         ImageLoader.load(logo, network.logo, Channels.fallbackLogo(network.key, network.name), Ui.dp(getContext(), 68), android.R.color.transparent, true,
                 bitmap -> initials.setVisibility(View.INVISIBLE));
-        icon.setBackground(Ui.round(Ui.darker(color), Ui.dp(getContext(), 7)));
-        name.setText(label);
+        icon.setBackground(Ui.round(Ui.darker(Channels.bucket(network.bucket).color), Ui.dp(getContext(), 7)));
+        name.setText(group.name);
         quality.setVisibility(View.GONE);
         favorite.setVisibility(View.INVISIBLE);
-        description.setText((states.isEmpty() ? "" : states + "  ·  ") + total + (total == 1 ? " canal" : " canais"));
+        description.setText((group.states.isEmpty() ? "" : TextUtils.join(" · ", group.states) + "  ·  ") + group.total());
     }
 
     void showProgram(String id, Epg.Program program) {

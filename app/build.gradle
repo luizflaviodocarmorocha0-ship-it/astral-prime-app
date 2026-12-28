@@ -19,8 +19,8 @@ android {
         applicationId "br.com.astralprime"
         minSdk 22
         targetSdk 34
-        versionCode 61
-        versionName "2.0.1"
+        versionCode 62
+        versionName "2.0.2"
         buildConfigField 'String', 'SITE', "\"$site\""
         manifestPlaceholders = [cleartext: site.startsWith('http:')]
     }
