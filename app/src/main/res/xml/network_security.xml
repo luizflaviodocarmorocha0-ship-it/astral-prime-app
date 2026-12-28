@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A origem dos vídeos entrega parte dos canais e filmes sem HTTPS. A conta, o cookie e tudo o que é
+     do nosso site continuam só em HTTPS. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">astralprime.com.br</domain>
+    </domain-config>
+</network-security-config>

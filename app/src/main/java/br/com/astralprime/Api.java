@@ -542,7 +542,7 @@ public final class Api {
     }
 
     public static class Play {
-        public String url, fallback, format;
+        public String url, fallback, format, direct;
     }
 
     /** /api/library — onde parou e Minha lista. Sessão vencida é refeita uma vez, como nas consultas. */
@@ -568,7 +568,7 @@ public final class Api {
         PlayHit(Play play, String session) { this.play = play; this.session = session; this.at = System.currentTimeMillis(); } }
     private static final Map<String, PlayHit> playCache = new ConcurrentHashMap<>();
     private static String playQuery(String type, String id, String ext) {
-        return "/api/play?tipo=" + type + "&id=" + id + (ext != null && ext.matches("[a-z0-9]{2,5}") ? "&ext=" + ext : "");
+        return "/api/play?tipo=" + type + "&id=" + id + (ext != null && ext.matches("[a-z0-9]{2,5}") ? "&ext=" + ext : "") + "&direct=app";
     }
     public static Play cachedPlay(String type, String id, String ext) {
         if (!"live".equals(type)) return null;
@@ -609,6 +609,9 @@ public final class Api {
         String fb = j.optString("fallback", null);
         p.fallback = fb != null && fb.startsWith("/") ? BASE + fb : fb;
         p.format = j.optString("format", "video");
+        // Endereço da origem: o vídeo não passa pelo nosso servidor. As outras rotas assumem se ele falhar.
+        String origin = j.optString("direct", "");
+        p.direct = origin.startsWith("https://") ? origin : null;
         if (p.url == null && p.fallback == null) throw new ApiException(502, "O serviço não retornou um vídeo.");
         return p;
     }

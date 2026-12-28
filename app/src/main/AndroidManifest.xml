@@ -18,7 +18,8 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:hardwareAccelerated="true"
-        android:usesCleartextTraffic="${cleartext}"
+        android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/network_security"
         android:theme="@style/AppTheme">
 
         <!-- Tela inicial: login nativo (aparece no celular e na home da TV/Fire Stick). -->

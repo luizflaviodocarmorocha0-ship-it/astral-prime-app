@@ -92,6 +92,11 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
     private final Set<String> triedIds = new HashSet<>();
     private String format;
     private int routeIdx, token, retries;
+    private String direct; // endereço da origem desta reprodução, sem passar pelo nosso servidor
+    private boolean onDirect; // a rota aberta agora é ela
+    // Origem que não abriu direto fica 30 min sem ser tentada (canal e filme em separado).
+    private static final long DIRECT_REST_MS = 30 * 60_000L;
+    private static long liveRestUntil, fileRestUntil;
     private boolean fromCache, skipCache, liveWindowRecovered;
     private volatile boolean stocked; // há vídeo guardado para mostrar
     private volatile boolean opening, unusable; // canal ainda sem a primeira imagem; versão fora do ar ou em formato que o aparelho não abre
@@ -153,6 +158,8 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
             @Override public long getRetryDelayMsFor(@NonNull LoadErrorInfo info) {
                 int code = info.exception instanceof HttpDataSource.InvalidResponseCodeException
                         ? ((HttpDataSource.InvalidResponseCodeException) info.exception).responseCode : 0;
+                // Direto da origem não insiste: na primeira falha antes da imagem, o nosso servidor assume.
+                if (onDirect && playingAt == 0) return C.TIME_UNSET;
                 // Canal que nem chegou a abrir: a segunda recusa basta, e sem os blocos do vídeo a versão está fora do ar.
                 if (opening && code >= 400 && info.errorCount > 1) {
                     unusable = info.mediaLoadData.dataType == C.DATA_TYPE_MEDIA;
@@ -382,7 +389,9 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
 
     private void usePlay(Api.Play play, PlayQueue.Entry e) {
         routes.clear();
-        // Rota preferida: proxy /media do próprio site (a CDN direta pode bloquear o IP).
+        // Primeiro direto da origem; depois o /media do nosso servidor, que assume se ela recusar este aparelho.
+        direct = SystemClock.elapsedRealtime() < (live ? liveRestUntil : fileRestUntil) ? null : play.direct;
+        if (direct != null && safeMedia(direct)) routes.add(direct);
         for (String route : new String[]{play.fallback, play.url}) if (safeMedia(route) && !routes.contains(route)) routes.add(route);
         if (routes.isEmpty()) {
             showError("Não foi possível obter uma rota segura de reprodução.");
@@ -392,6 +401,11 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
         routeIdx = 0;
         startRoute(e.startPosMs);
         e.startPosMs = 0;
+    }
+
+    private void rest() {
+        long until = SystemClock.elapsedRealtime() + DIRECT_REST_MS;
+        if (live) liveRestUntil = until; else fileRestUntil = until;
     }
 
     private static boolean safeMedia(String address) {
@@ -410,8 +424,11 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
             headers.put("Referer", Api.BASE + "/assistir");
         }
         http.setDefaultRequestProperties(headers);
+        // A origem redireciona para endereços sem HTTPS; o nosso servidor, nunca.
+        onDirect = route.equals(direct);
+        http.setAllowCrossProtocolRedirects(onDirect).setConnectTimeoutMs(onDirect ? 5000 : 15000).setReadTimeoutMs(onDirect ? 8000 : 25000);
         // Filme e série (arquivo único) em pedaços de 8 MB; ao vivo e HLS seguem com pedido normal.
-        chunked.enabled = !live && !"hls".equals(format) && !"ts".equals(format);
+        chunked.enabled = !onDirect && !live && !"hls".equals(format) && !"ts".equals(format);
         MediaItem.Builder media = new MediaItem.Builder().setUri(route);
         if ("hls".equals(format)) media.setMimeType(MimeTypes.APPLICATION_M3U8);
         else if ("ts".equals(format)) media.setMimeType(MimeTypes.VIDEO_MP2T);
@@ -471,7 +488,16 @@ public class VideoActivity extends StageActivity implements VodControls.Host, Li
             lostAt = now;
             wanted = queue.get(idx);
         }
+        boolean opened = playingAt > 0;
         playingAt = 0;
+        if (onDirect && !unusable && routeIdx + 1 < routes.size()) {
+            if (!opened) rest();
+            long point = live ? 0 : Math.max(0, player.getCurrentPosition());
+            if (point > 0) queue.get(idx).startPosMs = point;
+            routeIdx++;
+            startRoute(point);
+            return;
+        }
         if (live && unusable && trySibling()) return;
         if (fromCache) {
             // A rota guardada falhou (sessão renovada, por exemplo): pede uma nova ao servidor.

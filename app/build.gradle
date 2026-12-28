@@ -19,12 +19,11 @@ android {
         applicationId "br.com.astralprime"
         minSdk 22
         targetSdk 34
-        versionCode 63
-        versionName "2.0.3"
+        versionCode 64
+        versionName "2.0.4"
         // String.valueOf: sendo constante, o Kotlin copia o endereço para dentro das classes, e o cache levava o do teste
         // para a versão oficial.
         buildConfigField 'String', 'SITE', "String.valueOf(\"$site\")"
-        manifestPlaceholders = [cleartext: site.startsWith('http:')]
     }
 
     buildTypes {
