@@ -384,7 +384,8 @@ public final class Channels {
         List<Variant> inRegion(String uf) {
             if (!broadcaster) return variants;
             List<String> regions = regions();
-            String want = regions.contains(uf == null ? "" : uf) ? uf : regions.contains("") ? null : variants.get(0).uf;
+            String want = variants.get(0).uf;
+            for (String r : new String[]{uf == null ? "" : uf, "", "SP", "RJ"}) if (regions.contains(r)) { want = r; break; }
             List<Variant> all = new ArrayList<>(), out = new ArrayList<>();
             for (Variant v : variants) if (eq(v.uf, want)) { all.add(v); if (v.at.main) out.add(v); }
             if (out.isEmpty()) for (Variant v : all) if (v.at.station.equals(all.get(0).at.station)) out.add(v);
@@ -938,11 +939,11 @@ public final class Channels {
         return new Prefs(c.getApplicationContext().getSharedPreferences("astral_prime_channels", Context.MODE_PRIVATE));
     }
 
-    /** Região padrão: a salva; senão São Paulo, Rio ou a primeira disponível. */
+    /** Região padrão: a salva; senão Rio, São Paulo ou a primeira disponível. */
     public static String effectiveRegion(Context c, Lineup l) {
         String r = prefs(c).region();
         if (r != null && (r.isEmpty() || l.regions.contains(r))) return r;
-        for (String uf : new String[]{"SP", "RJ"}) if (l.regions.contains(uf)) return uf;
+        for (String uf : new String[]{"RJ", "SP"}) if (l.regions.contains(uf)) return uf;
         return l.regions.isEmpty() ? "" : l.regions.get(0);
     }
 
