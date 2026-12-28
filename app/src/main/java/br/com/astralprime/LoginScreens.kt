@@ -190,7 +190,6 @@ private fun BrandLogo(size: Dp, modifier: Modifier = Modifier) {
 internal fun CatalogLoadingScreen(progress: Int, error: String?, onRetry: () -> Unit) {
     val phase = LoadingPhases.phaseOf(progress)
     val retryFocus = remember { FocusRequester() }
-    LaunchedEffect(error) { if (error != null) retryFocus.requestFocus() }
     BoxWithConstraints(Modifier.fillMaxSize().background(Night)) {
         val glow = Brush.radialGradient(listOf(Color(0xFF231654), Color(0xFF120C2E), Night),
             center = Offset(constraints.maxWidth / 2f, constraints.maxHeight * 0.42f),
@@ -219,6 +218,7 @@ internal fun CatalogLoadingScreen(progress: Int, error: String?, onRetry: () -> 
                     modifier = Modifier.widthIn(max = 640.dp).semantics { liveRegion = LiveRegionMode.Polite })
             }
             if (error != null) {
+                LaunchedEffect(Unit) { retryFocus.requestFocus() } // aqui dentro: fora, o botão pode ainda não existir
                 Button(onClick = onRetry,
                     colors = ButtonDefaults.colors(containerColor = Gold, contentColor = Color(0xFF211606),
                         focusedContainerColor = Color(0xFFFFDC82), focusedContentColor = Color(0xFF211606)),
